@@ -1,0 +1,1 @@
+CREATE INDEX user_preferences_shop_id_idx ON public.user_preferences (shop_id);
