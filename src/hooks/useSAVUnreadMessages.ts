@@ -2,6 +2,7 @@ import { useEffect, useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
+import { useShop } from '@/contexts/ShopContext';
 
 export interface SAVWithUnreadMessages {
   id: string;
@@ -19,28 +20,21 @@ export interface SAVWithUnreadMessages {
 
 export function useSAVUnreadMessages() {
   const { user } = useAuth();
+  const { shop } = useShop();
+  // Magasin effectif (tient compte de la prise en main super-admin)
+  const shopId = shop?.id ?? null;
   const queryClient = useQueryClient();
 
   const fetchUnreadMessages = async (): Promise<SAVWithUnreadMessages[]> => {
-    if (!user) return [];
+    if (!user || !shopId) return [];
 
     try {
-      // Get user's shop_id
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('shop_id')
-        .eq('user_id', user.id)
-        .single();
-
-      if (!profile?.shop_id) {
-        return [];
-      }
 
       // Récupérer les statuts personnalisés du shop pour identifier les statuts finaux
       const { data: shopStatuses } = await supabase
         .from('shop_sav_statuses')
         .select('status_key, is_final_status')
-        .eq('shop_id', profile.shop_id)
+        .eq('shop_id', shopId)
         .eq('is_active', true);
 
 
@@ -66,7 +60,7 @@ export function useSAVUnreadMessages() {
           status,
           customer:customers(first_name, last_name)
         `)
-        .eq('shop_id', profile.shop_id)
+        .eq('shop_id', shopId)
         .not('status', 'in', `(${statusesString})`);
 
       if (savError) throw savError;
@@ -84,7 +78,7 @@ export function useSAVUnreadMessages() {
           sav_case_id,
           read_by_shop
         `)
-        .eq('shop_id', profile.shop_id)
+        .eq('shop_id', shopId)
         .eq('sender_type', 'client')
         .in('sav_case_id', savCaseIds);
 
@@ -149,11 +143,12 @@ export function useSAVUnreadMessages() {
   };
 
   const { data: savWithUnreadMessages = [], isLoading: loading, refetch } = useQuery({
-    queryKey: ['sav-unread-messages', user?.id],
+    queryKey: ['sav-unread-messages', shopId],
     queryFn: fetchUnreadMessages,
-    enabled: !!user,
-    placeholderData: (prev) => prev,
-    staleTime: 60 * 1000,
+    enabled: !!user && !!shopId,
+    // Jamais les données d'un autre magasin pendant un changement
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === shopId ? prev : undefined),
+    staleTime: 15 * 1000,
     gcTime: 15 * 60 * 1000,
   });
 

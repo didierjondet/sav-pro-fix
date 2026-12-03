@@ -49,6 +49,7 @@ export function useLoanerLoans(savCaseId?: string) {
   const { data: loans = [], isLoading } = useQuery({
     queryKey,
     enabled: !!shopId,
+    staleTime: 15 * 1000,
     queryFn: async () => {
       let query = supabase
         .from('loaner_loans' as any)

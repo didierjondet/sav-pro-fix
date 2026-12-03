@@ -3,6 +3,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import { useLimitDialogContext } from '@/contexts/LimitDialogContext';
 import { useAuth } from '@/contexts/AuthContext';
+import { useShop } from '@/contexts/ShopContext';
 import { logSAVChange, getCurrentUserName } from '@/hooks/useSAVAuditLog';
 
 export interface SAVCase {
@@ -57,23 +58,15 @@ export function useSAVCases() {
   const { toast } = useToast();
   const { recheckLimitsAndHideDialog } = useLimitDialogContext();
   const { user } = useAuth();
+  const { shop } = useShop();
+  // Magasin effectif (tient compte de la prise en main super-admin)
+  const shopId = shop?.id ?? null;
   const queryClient = useQueryClient();
 
   const fetchCases = async (): Promise<SAVCase[]> => {
-    if (!user) return [];
+    if (!user || !shopId) return [];
 
     try {
-      // Get current user's shop_id
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('shop_id')
-        .eq('user_id', user.id)
-        .single();
-
-      if (!profile?.shop_id) {
-        console.error('No shop_id found for current user');
-        return [];
-      }
 
       const { data, error } = await supabase
         .from('sav_cases')
@@ -81,7 +74,7 @@ export function useSAVCases() {
           *,
           customer:customers(first_name, last_name, email, phone, address)
         `)
-        .eq('shop_id', profile.shop_id)
+        .eq('shop_id', shopId)
         .order('created_at', { ascending: false });
 
       if (error) throw error;
@@ -105,19 +98,17 @@ export function useSAVCases() {
   };
 
   const { data: cases = [], isLoading: loading, refetch } = useQuery({
-    queryKey: ['sav-cases', user?.id],
+    queryKey: ['sav-cases', shopId],
     queryFn: fetchCases,
-    enabled: !!user,
+    enabled: !!user && !!shopId,
     refetchOnMount: true,
-    placeholderData: (prev) => prev,
-    staleTime: 2 * 60 * 1000,
+    // Jamais les données d'un autre magasin pendant un changement
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === shopId ? prev : undefined),
+    staleTime: 10 * 1000,
     gcTime: 30 * 60 * 1000,
     retry: 2,
     retryDelay: (attempt) => Math.min(1000 * 2 ** attempt, 8000),
   });
-
-  // Listener Realtime déplacé vers RealtimeProvider global pour être actif partout
-  // Plus besoin de listener local ici
 
   const createCase = async (caseData: any) => {
     try {

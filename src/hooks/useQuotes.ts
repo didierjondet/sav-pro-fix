@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
+import { useShop } from '@/contexts/ShopContext';
 import { PartDiscountInfo } from '@/components/ui/part-discount-manager';
 
 export interface QuoteItem {
@@ -46,28 +47,20 @@ export interface Quote {
 export function useQuotes() {
   const { toast } = useToast();
   const { user } = useAuth();
+  const { shop } = useShop();
+  // Magasin effectif (tient compte de la prise en main super-admin)
+  const shopId = shop?.id ?? null;
   const queryClient = useQueryClient();
 
   const fetchQuotes = async (): Promise<Quote[]> => {
-    if (!user) return [];
+    if (!user || !shopId) return [];
 
     try {
-      // Get current user's shop_id
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('shop_id')
-        .eq('user_id', user.id)
-        .single();
-
-      if (!profile?.shop_id) {
-        console.error('No shop_id found for current user');
-        return [];
-      }
 
       const { data, error } = await supabase
         .from('quotes' as any)
         .select('*')
-        .eq('shop_id', profile.shop_id)
+        .eq('shop_id', shopId)
         .order('created_at', { ascending: false });
 
       if (error) throw error;
@@ -97,10 +90,10 @@ export function useQuotes() {
   };
 
   const { data: quotes = [], isLoading: loading, refetch } = useQuery({
-    queryKey: ['quotes', user?.id],
+    queryKey: ['quotes', shopId],
     queryFn: fetchQuotes,
-    enabled: !!user,
-    staleTime: 2 * 60 * 1000, // 2 minutes - données dynamiques
+    enabled: !!user && !!shopId,
+    staleTime: 15 * 1000,
     gcTime: 10 * 60 * 1000, // 10 minutes
     refetchOnMount: true, // toujours recharger à l'arrivée sur la page pour voir les acceptations client
   });
