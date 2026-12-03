@@ -84,40 +84,23 @@ export function MessagingInterface({
     return () => clearTimeout(timer);
   }, [messages, userType]); // markAllAsRead is stable via useCallback
 
-  // Listener realtime pour mise à jour instantanée du statut "lu"
+  // Statut « lu » en direct sur les pages client sans compte (TrackSAV, SimpleTrack).
+  // Côté magasin, le RealtimeSyncProvider couvre déjà sav_messages.
   useEffect(() => {
-    if (!savCaseId) return;
-
-    console.log('📖 Setting up realtime listener for read status on SAV:', savCaseId);
-    
+    if (!savCaseId || userType !== 'client') return;
     const channel = supabase
       .channel(`message-read-status-${savCaseId}`)
       .on(
         'postgres_changes',
-        {
-          event: 'UPDATE',
-          schema: 'public',
-          table: 'sav_messages',
-          filter: `sav_case_id=eq.${savCaseId}`
-        },
-        (payload) => {
-          console.log('📖 Message read status updated:', {
-            id: payload.new?.id,
-            read_by_shop: payload.new?.read_by_shop,
-            read_by_client: payload.new?.read_by_client
-          });
-          // Invalider le cache des messages pour refresh immédiat
+        { event: 'UPDATE', schema: 'public', table: 'sav_messages', filter: `sav_case_id=eq.${savCaseId}` },
+        () => {
           queryClient.invalidateQueries({ queryKey: ['sav-messages', savCaseId] });
           queryClient.invalidateQueries({ queryKey: ['sav-unread-messages'] });
         }
       )
       .subscribe();
-      
-    return () => {
-      console.log('📖 Cleaning up realtime listener for read status');
-      supabase.removeChannel(channel);
-    };
-  }, [savCaseId, queryClient]);
+    return () => { supabase.removeChannel(channel); };
+  }, [savCaseId, userType, queryClient]);
 
   const handleSendMessage = async () => {
     if ((!newMessage.trim() && messagePhotos.length === 0) || sending) return;

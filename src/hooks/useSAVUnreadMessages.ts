@@ -149,6 +149,9 @@ export function useSAVUnreadMessages() {
     // Jamais les données d'un autre magasin pendant un changement
     placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === shopId ? prev : undefined),
     staleTime: 15 * 1000,
+    // Filet de sécurité : relecture chaque minute, onglet visible uniquement
+    refetchInterval: 60 * 1000,
+    refetchIntervalInBackground: false,
     gcTime: 15 * 60 * 1000,
   });
 

@@ -106,9 +106,6 @@ export function ShopsManagement({ shops, onUpdate }: ShopsManagementProps) {
       title: "Mode prise en main activé",
       description: `Vous allez être redirigé vers ${shop.name}`,
     });
-    // Clear persisted query cache to avoid stale shop data
-    const { del } = await import('idb-keyval');
-    await del('FIXWAY_REACT_QUERY_CACHE');
     // Navigate to dashboard with full reload
     window.location.href = '/';
   };

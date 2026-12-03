@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
-import { Menu, Settings, User, Bell, LogOut, HardDrive, AlertTriangle, MessageSquare, FileCheck, RefreshCw, Loader2 } from 'lucide-react';
+import { Menu, Settings, User, Bell, LogOut, HardDrive, AlertTriangle, MessageSquare, FileCheck } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { NotificationBell } from '@/components/notifications/NotificationBell';
 import { useShop } from '@/contexts/ShopContext';
@@ -16,9 +16,8 @@ import { useUserPreferences } from '@/hooks/useUserPreferences';
 import { useNavigate } from 'react-router-dom';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Skeleton } from '@/components/ui/skeleton';
-import { useQueryClient } from '@tanstack/react-query';
-import { useToast } from '@/hooks/use-toast';
-import { del } from 'idb-keyval';
+import { useRealtimeSync } from '@/contexts/RealtimeSyncProvider';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 interface HeaderProps {
   onMenuClick: () => void;
   isMobileMenuOpen: boolean;
@@ -36,13 +35,11 @@ const Header = ({
 }: HeaderProps) => {
   const {
     user,
-    signOut,
-    forceReconnect
+    signOut
   } = useAuth();
   const {
     shop,
-    loading: shopLoading,
-    refetch: refetchShop
+    loading: shopLoading
   } = useShop();
   const {
     profile,
@@ -61,9 +58,6 @@ const Header = ({
     credits: smsCredits
   } = useUnifiedSMSCredits();
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
-  const { toast } = useToast();
-  const [isSyncing, setIsSyncing] = useState(false);
   const { rolePermissions, loading: permLoading } = useRolePermissions();
 
   const { preferences, setPreference, setPreferences, isLoaded: prefsLoaded } = useUserPreferences();
@@ -88,56 +82,6 @@ const Header = ({
     }
   };
 
-  const handleClearCache = async () => {
-    try {
-      // Vider le cache React Query
-      await queryClient.invalidateQueries();
-      await queryClient.clear();
-      
-      // Vider le cache IndexedDB
-      await del('FIXWAY_REACT_QUERY_CACHE');
-      
-      // Recharger les données du shop
-      await refetchShop();
-      
-      toast({
-        title: "Cache vidé",
-        description: "Le cache a été vidé avec succès. Les données vont être rechargées.",
-      });
-      
-      // Recharger la page après un court délai
-      setTimeout(() => {
-        window.location.reload();
-      }, 1000);
-    } catch (error) {
-      console.error('Error clearing cache:', error);
-      toast({
-        title: "Erreur",
-        description: "Impossible de vider le cache",
-        variant: "destructive",
-      });
-    }
-  };
-
-  const handleSync = async () => {
-    setIsSyncing(true);
-    try {
-      await queryClient.invalidateQueries();
-      toast({
-        title: "✅ Synchronisation réussie",
-        description: "Les données ont été mises à jour",
-      });
-    } catch (error) {
-      console.error('Error syncing:', error);
-      toast({
-        title: "Erreur",
-        description: "Impossible de synchroniser",
-        variant: "destructive",
-      });
-    } finally {
-      setIsSyncing(false);
-    }
-  };
 
   const getSAVLimits = () => {
     if (!subscription) return {
@@ -280,20 +224,7 @@ const Header = ({
                 </Label>
               </div>
             )}
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={handleSync}
-              disabled={isSyncing}
-              className="h-8"
-              title="Synchroniser les données"
-            >
-              {isSyncing ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <RefreshCw className="h-4 w-4" />
-              )}
-            </Button>
+            <RealtimeStatusDot />
 
             <div className="flex items-center space-x-1">
               <FileCheck className="h-4 w-4" />
@@ -346,11 +277,6 @@ const Header = ({
                 </DropdownMenuItem>
               )}
               
-              <DropdownMenuItem onClick={handleClearCache}>
-                <RefreshCw className="mr-2 h-4 w-4" />
-                Vider le cache
-              </DropdownMenuItem>
-              
               <DropdownMenuSeparator />
               
               <DropdownMenuItem onClick={signOut}>
@@ -365,3 +291,34 @@ const Header = ({
 };
 
 export default React.memo(Header);
+const REALTIME_STATUS_UI = {
+  connected: { label: 'Synchronisé', dot: 'bg-green-500' },
+  reconnecting: { label: 'Reconnexion…', dot: 'bg-orange-500 animate-pulse' },
+  offline: { label: 'Hors ligne', dot: 'bg-muted-foreground' },
+} as const;
+
+/** Pastille d'état de la synchronisation temps réel ; clic = recharger les données. */
+function RealtimeStatusDot() {
+  const { status, lastEventAt, refreshAll } = useRealtimeSync();
+  const ui = REALTIME_STATUS_UI[status];
+  return (
+    <TooltipProvider>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button variant="ghost" size="sm" className="h-8 w-8 p-0" onClick={refreshAll} aria-label={`${ui.label} — recharger les données`}>
+            <span className={`h-2.5 w-2.5 rounded-full ${ui.dot}`} />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>
+          <p className="font-medium">{ui.label}</p>
+          <p className="text-xs text-muted-foreground">
+            {lastEventAt
+              ? `Dernière mise à jour reçue à ${lastEventAt.toLocaleTimeString('fr-FR')}`
+              : 'Aucune mise à jour reçue pour l’instant'}
+          </p>
+          <p className="text-xs text-muted-foreground">Cliquer pour recharger les données</p>
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  );
+}

@@ -105,6 +105,9 @@ export function useSAVCases() {
     // Jamais les données d'un autre magasin pendant un changement
     placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === shopId ? prev : undefined),
     staleTime: 10 * 1000,
+    // Filet de sécurité : relecture chaque minute, onglet visible uniquement
+    refetchInterval: 60 * 1000,
+    refetchIntervalInBackground: false,
     gcTime: 30 * 60 * 1000,
     retry: 2,
     retryDelay: (attempt) => Math.min(1000 * 2 ** attempt, 8000),

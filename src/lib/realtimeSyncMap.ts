@@ -113,6 +113,21 @@ export const REALTIME_SYNC_TABLES: RealtimeTableSync[] = [
   },
 ];
 
+export interface RealtimeListenerSpec {
+  event: '*' | 'INSERT' | 'UPDATE' | 'DELETE';
+  filter?: string;
+}
+
+/**
+ * Abonnements d'une table. Realtime ne livre pas les DELETE sur un abonnement filtré :
+ * table filtrée → INSERT/UPDATE filtrés + DELETE sans filtre (payload = clé primaire seule).
+ */
+export function listenerSpecsFor(entry: RealtimeTableSync, shopId: string, userId: string): RealtimeListenerSpec[] {
+  if (!entry.filterBy) return [{ event: '*' }];
+  const filter = `${entry.filterBy}=eq.${entry.filterBy === 'shop_id' ? shopId : userId}`;
+  return [{ event: 'INSERT', filter }, { event: 'UPDATE', filter }, { event: 'DELETE' }];
+}
+
 /** Familles rafraîchies au retour du poste (focus, réseau, sortie de veille). */
 export const RESYNC_ON_RESUME = [
   'sav-cases', 'sav-case', 'sav-unread-messages', 'quotes', 'parts',

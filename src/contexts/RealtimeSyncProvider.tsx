@@ -9,6 +9,7 @@ import {
   REALTIME_SYNC_TABLES,
   RESYNC_ON_RESUME,
   backoffDelay,
+  listenerSpecsFor,
   prefixesForTables,
   type RealtimeEventDetail,
 } from '@/lib/realtimeSyncMap';
@@ -95,13 +96,14 @@ export function RealtimeSyncProvider({ children }: { children: ReactNode }) {
     let channel = supabase.channel(`shop-sync-${shopId}-${suffix}`);
 
     for (const entry of REALTIME_SYNC_TABLES) {
+      for (const spec of listenerSpecsFor(entry, shopId, userId)) {
       channel = channel.on(
         'postgres_changes' as any,
         {
-          event: '*',
+          event: spec.event,
           schema: 'public',
           table: entry.table,
-          ...(entry.filterBy ? { filter: `${entry.filterBy}=eq.${entry.filterBy === 'shop_id' ? shopId : userId}` } : {}),
+          ...(spec.filter ? { filter: spec.filter } : {}),
         },
         (payload: any) => {
           setLastEventAt(new Date());
@@ -115,6 +117,7 @@ export function RealtimeSyncProvider({ children }: { children: ReactNode }) {
           if (!flushTimerRef.current) flushTimerRef.current = setTimeout(flush, INVALIDATE_DEBOUNCE_MS);
         },
       );
+      }
     }
 
     channelRef.current = channel;

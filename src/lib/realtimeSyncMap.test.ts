@@ -1,6 +1,6 @@
 // @ts-ignore bun:test types are not installed
 import { describe, expect, test } from 'bun:test';
-import { REALTIME_SYNC_TABLES, backoffDelay, prefixesForTables } from './realtimeSyncMap';
+import { REALTIME_SYNC_TABLES, backoffDelay, listenerSpecsFor, prefixesForTables } from './realtimeSyncMap';
 
 describe('realtimeSyncMap', () => {
   test('chaque table rafraîchit au moins une donnée', () => {
@@ -15,6 +15,18 @@ describe('realtimeSyncMap', () => {
   test('préférences filtrées par utilisateur', () => {
     expect(REALTIME_SYNC_TABLES.find((t) => t.table === 'user_preferences')?.filterBy).toBe('user_id');
     expect(prefixesForTables(['user_preferences'])).toEqual(['user-preferences']);
+  });
+  test('suppressions reçues même sur les tables filtrées (DELETE sans filtre)', () => {
+    const sav = REALTIME_SYNC_TABLES.find((t) => t.table === 'sav_cases')!;
+    expect(listenerSpecsFor(sav, 'S', 'U')).toEqual([
+      { event: 'INSERT', filter: 'shop_id=eq.S' },
+      { event: 'UPDATE', filter: 'shop_id=eq.S' },
+      { event: 'DELETE' },
+    ]);
+    const prefs = REALTIME_SYNC_TABLES.find((t) => t.table === 'user_preferences')!;
+    expect(listenerSpecsFor(prefs, 'S', 'U')[0].filter).toBe('user_id=eq.U');
+    const parts = REALTIME_SYNC_TABLES.find((t) => t.table === 'sav_parts')!;
+    expect(listenerSpecsFor(parts, 'S', 'U')).toEqual([{ event: '*' }]);
   });
   test('un changement de SAV rafraîchit la liste SAV', () => {
     expect(prefixesForTables(['sav_cases'])).toContain('sav-cases');

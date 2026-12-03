@@ -117,12 +117,6 @@ export const useStatisticsConfig = () => {
             display_config: w.display_config,
           }));
           
-          console.log('✅ All modules loaded:', {
-            standard: mergedModules.length,
-            custom: customModules.length,
-            total: mergedModules.length + customModules.length
-          });
-          
           setModules([...mergedModules, ...customModules]);
         } else {
           setModules(mergedModules);

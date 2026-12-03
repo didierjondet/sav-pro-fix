@@ -85,8 +85,8 @@ const queryClient = new QueryClient({
       staleTime: 30 * 1000, // 30 s : la vérité reste le serveur
       gcTime: 1000 * 60 * 60, // 1 heure - réduit de 24h pour économiser mémoire
       retry: 1,
-      refetchOnWindowFocus: true, // ✅ Réactiver pour synchronisation multi-sessions
-      refetchOnReconnect: true, // ✅ Réactiver pour synchronisation
+      refetchOnWindowFocus: true, // relecture au retour sur l'onglet
+      refetchOnReconnect: true, // relecture au retour du réseau
       refetchOnMount: true, // Re-fetch seulement si stale (respecte staleTime)
     },
   },
