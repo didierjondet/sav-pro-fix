@@ -1,3 +1,4 @@
+import { collectLegacyLocalPrefs, normalizePreferences } from '@/lib/userPreferences';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
@@ -31,7 +32,15 @@ export default function AuthCallback() {
         const { data } = await supabase.auth.getSession();
         if (cancelled) return;
         if (data.session) {
-          const simplified = localStorage.getItem('fixway_simplified_view') === 'true';
+          const { data: row } = await supabase
+            .from('user_preferences' as any)
+            .select('preferences')
+            .eq('user_id', data.session.user.id)
+            .maybeSingle();
+          const simplified = row
+            ? normalizePreferences((row as any).preferences).simplifiedView
+            : collectLegacyLocalPrefs(localStorage).simplifiedView === true;
+          if (cancelled) return;
           navigate(simplified ? '/sav' : '/dashboard', { replace: true });
           return;
         }

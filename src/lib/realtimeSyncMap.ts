@@ -8,12 +8,12 @@
  *  - émet l'événement interne `fixway:realtime` écouté par les hooks/composants
  *    hors React Query listés dans `listeners` (via useRealtimeEvent).
  *
- * `shopScoped` : la table a une colonne shop_id → filtre `shop_id=eq.<shop>`.
- * Sinon pas de filtre : la RLS ne livre déjà que les lignes autorisées.
+ * `filterBy` : colonne de filtre — 'shop_id' → `shop_id=eq.<magasin>`, 'user_id' → `user_id=eq.<utilisateur connecté>`.
+ * null = pas de filtre : la RLS ne livre déjà que les lignes autorisées.
  */
 export interface RealtimeTableSync {
   table: string;
-  shopScoped: boolean;
+  filterBy: 'shop_id' | 'user_id' | null;
   invalidate: string[];
   listeners: string[];
 }
@@ -21,7 +21,7 @@ export interface RealtimeTableSync {
 export const REALTIME_SYNC_TABLES: RealtimeTableSync[] = [
   {
     table: 'sav_cases',
-    shopScoped: true,
+    filterBy: 'shop_id',
     invalidate: [
       'sav-cases', 'sav-case', 'sav-unread-messages', 'sav-case-unread',
       'statistics', 'monthly-statistics', 'onboarding-counts',
@@ -32,77 +32,84 @@ export const REALTIME_SYNC_TABLES: RealtimeTableSync[] = [
   },
   {
     table: 'sav_messages',
-    shopScoped: true,
+    filterBy: 'shop_id',
     invalidate: ['sav-messages', 'sav-unread-messages', 'sav-case-unread'],
     listeners: ['useSAVMessages', 'useMessaging (côté magasin)', 'ClientChats (son nouveau message client)'],
   },
   {
     table: 'quotes',
-    shopScoped: true,
+    filterBy: 'shop_id',
     invalidate: ['quotes', 'quote-conversion', 'quote-rejections', 'onboarding-counts'],
     listeners: [],
   },
   {
     table: 'parts',
-    shopScoped: true,
+    filterBy: 'shop_id',
     invalidate: ['parts', 'last-inventory-by-part', 'inventory-items', 'supplier-stats', 'onboarding-counts'],
     listeners: ['useParts', 'useOrders', 'SAVPartsEditor', 'SAVPartsRequirements'],
   },
   {
     table: 'order_items',
-    shopScoped: true,
+    filterBy: 'shop_id',
     // La réception d'une commande modifie le stock affiché
     invalidate: ['parts'],
     listeners: ['useOrders', 'SAVPartsRequirements'],
   },
   {
     table: 'loaner_loans',
-    shopScoped: true,
+    filterBy: 'shop_id',
     invalidate: ['loaner-loans', 'loaner-loans-history', 'loaner-equipment', 'sav-case-active-loan'],
     listeners: [],
   },
   {
     table: 'buyback_messages',
-    shopScoped: true,
+    filterBy: 'shop_id',
     invalidate: ['buyback-messages', 'buyback-requests', 'buyback-pending-count'],
     listeners: [],
   },
   {
     table: 'support_tickets',
-    shopScoped: true,
+    filterBy: 'shop_id',
     invalidate: [],
     listeners: ['useSupport'],
   },
   {
     table: 'sav_parts',
-    shopScoped: false,
+    filterBy: null,
     // Le total du SAV est recalculé par trigger ; réservations de stock
     invalidate: ['sav-cases', 'sav-case', 'sav-parts-appointment', 'parts', 'statistics', 'monthly-statistics'],
     listeners: ['useOrders', 'SAVPartsRequirements'],
   },
   {
     table: 'sav_status_history',
-    shopScoped: false,
+    filterBy: null,
     invalidate: ['sav-cases', 'sav-case', 'statistics', 'monthly-statistics'],
     listeners: [],
   },
   {
     table: 'sav_shares',
-    shopScoped: false,
+    filterBy: null,
     invalidate: ['shared-savs', 'sav-share-for-case', 'shared-sav-detail'],
     listeners: [],
   },
   {
     table: 'sav_share_messages',
-    shopScoped: false,
+    filterBy: null,
     invalidate: ['share-messages', 'shared-savs'],
     listeners: [],
   },
   {
     table: 'support_messages',
-    shopScoped: false,
+    filterBy: null,
     invalidate: [],
     listeners: ['useSupportMessages'],
+  },
+  {
+    table: 'user_preferences',
+    // Préférences du compte : les autres postes du même utilisateur se mettent à jour
+    filterBy: 'user_id',
+    invalidate: ['user-preferences'],
+    listeners: [],
   },
 ];
 

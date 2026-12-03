@@ -9,8 +9,12 @@ describe('realtimeSyncMap', () => {
     }
   });
   test('les tables sans shop_id ne sont pas filtrées par magasin', () => {
-    const unscoped = REALTIME_SYNC_TABLES.filter((t) => !t.shopScoped).map((t) => t.table).sort();
+    const unscoped = REALTIME_SYNC_TABLES.filter((t) => t.filterBy === null).map((t) => t.table).sort();
     expect(unscoped).toEqual(['sav_parts', 'sav_share_messages', 'sav_shares', 'sav_status_history', 'support_messages']);
+  });
+  test('préférences filtrées par utilisateur', () => {
+    expect(REALTIME_SYNC_TABLES.find((t) => t.table === 'user_preferences')?.filterBy).toBe('user_id');
+    expect(prefixesForTables(['user_preferences'])).toEqual(['user-preferences']);
   });
   test('un changement de SAV rafraîchit la liste SAV', () => {
     expect(prefixesForTables(['sav_cases'])).toContain('sav-cases');

@@ -1,3 +1,4 @@
+import { getPreferencesSnapshot } from '@/lib/userPreferences';
 import { useState, useEffect } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
@@ -269,7 +270,7 @@ export function useNotifications() {
     
     // Play notification sound using centralized hook logic
     const playSound = async () => {
-      if (typeof window === 'undefined' || localStorage.getItem('chatSoundEnabled') === 'false') return;
+      if (!getPreferencesSnapshot().chatSoundEnabled) return;
       
       try {
         const { data: { user } } = await supabase.auth.getUser();
@@ -320,7 +321,7 @@ export function useNotifications() {
     
     // Play notification sound using centralized hook logic
     const playSound = async () => {
-      if (typeof window === 'undefined' || localStorage.getItem('chatSoundEnabled') === 'false') return;
+      if (!getPreferencesSnapshot().chatSoundEnabled) return;
       
       try {
         const { data: { user } } = await supabase.auth.getUser();

@@ -1,3 +1,4 @@
+import { useUserPreferences } from '@/hooks/useUserPreferences';
 import React, { useState, useEffect, useMemo } from 'react';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
@@ -352,6 +353,7 @@ function LogsDateButton({
   );
 }
 export default function Settings() {
+  const { preferences: userPrefs, setPreference: setUserPreference } = useUserPreferences();
   const {
     user
   } = useAuth();
@@ -1420,10 +1422,8 @@ export default function Settings() {
                           <p className="text-sm text-muted-foreground">Jouer un son lorsqu'une notification arrive.</p>
                         </div>
                         <Switch 
-                          checked={typeof window !== 'undefined' ? localStorage.getItem('chatSoundEnabled') !== 'false' : true} 
-                          onCheckedChange={val => {
-                            localStorage.setItem('chatSoundEnabled', val ? 'true' : 'false');
-                          }} 
+                          checked={userPrefs.chatSoundEnabled}
+                          onCheckedChange={val => setUserPreference('chatSoundEnabled', val)}
                         />
                       </div>
 

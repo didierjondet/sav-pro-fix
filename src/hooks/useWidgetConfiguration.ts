@@ -1,3 +1,5 @@
+import { collectLegacyLocalPrefs, getPreferencesSnapshot, normalizePreferences } from '@/lib/userPreferences';
+import { queueUserPreferencesPatch } from '@/hooks/useUserPreferences';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useShop } from './useShop';
@@ -103,10 +105,21 @@ const DEFAULT_ENABLED_WIDGET_IDS = [
 ];
 
 export async function initializeDefaultWidgetConfigurations(shopId: string) {
-  const storageKey = `widgetsDefaultsInitialized_${shopId}`;
-  if (localStorage.getItem(storageKey)) return;
-
   try {
+    // Drapeau rattaché au compte (user_preferences) ; ancienne clé du poste encore reconnue avant migration
+    const { data: { session } } = await supabase.auth.getSession();
+    const userId = session?.user?.id;
+    if (!userId) return;
+    const { data: row } = await supabase
+      .from('user_preferences' as any)
+      .select('preferences')
+      .eq('user_id', userId)
+      .maybeSingle();
+    const prefs = row
+      ? normalizePreferences((row as any).preferences)
+      : normalizePreferences(collectLegacyLocalPrefs(localStorage));
+    if (prefs.widgetsDefaultsInitialized[shopId] || getPreferencesSnapshot().widgetsDefaultsInitialized[shopId]) return;
+
     const rows = DEFAULT_ENABLED_WIDGET_IDS.map(widgetId => ({
       shop_id: shopId,
       widget_id: widgetId,
@@ -118,8 +131,7 @@ export async function initializeDefaultWidgetConfigurations(shopId: string) {
       .upsert(rows, { onConflict: 'shop_id,widget_id' });
 
     if (!error) {
-      localStorage.setItem(storageKey, 'true');
-      console.log('✅ Default widget configurations initialized for shop', shopId);
+      queueUserPreferencesPatch(userId, { widgetsDefaultsInitialized: { [shopId]: true } });
     } else {
       console.error('Error initializing widget defaults:', error);
     }

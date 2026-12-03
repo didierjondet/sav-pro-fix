@@ -1,3 +1,4 @@
+import { getPreferencesSnapshot } from '@/lib/userPreferences';
 import { useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
@@ -69,7 +70,7 @@ export const useNotificationSound = () => {
   // Vérifier si les sons sont activés
   const isSoundEnabled = () => {
     if (typeof window === 'undefined') return true;
-    return localStorage.getItem('chatSoundEnabled') !== 'false';
+    return getPreferencesSnapshot().chatSoundEnabled;
   };
 
   // Jouer le son de notification (personnalisé ou par défaut)

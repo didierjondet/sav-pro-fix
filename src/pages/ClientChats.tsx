@@ -1,3 +1,5 @@
+import { useUserPreferences } from '@/hooks/useUserPreferences';
+import { getPreferencesSnapshot } from '@/lib/userPreferences';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -24,7 +26,8 @@ export default function ClientChats() {
   const [selected, setSelected] = useState<SelectedChat | null>(null);
   const [query, setQuery] = useState('');
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
+  const { preferences, setPreference } = useUserPreferences();
+  const soundEnabled = preferences.chatSoundEnabled;
   const navigate = useNavigate();
 
   // Écouter l'événement de fermeture automatique des conversations
@@ -67,12 +70,6 @@ export default function ClientChats() {
     link.setAttribute('href', window.location.href);
   }, []);
 
-  // Load preference from localStorage
-  useEffect(() => {
-    const pref = localStorage.getItem('chatSoundEnabled');
-    setSoundEnabled(pref !== 'false');
-  }, []);
-
   // Init audio element
   useEffect(() => {
     audioRef.current = new Audio('/notification.mp3');
@@ -86,9 +83,7 @@ export default function ClientChats() {
             // Only play for client messages and if enabled
             const row: any = payload.new;
             if (row?.sender_type === 'client') {
-              const pref = localStorage.getItem('chatSoundEnabled');
-              const enabled = pref !== 'false';
-              if (enabled && audioRef.current) {
+              if (getPreferencesSnapshot().chatSoundEnabled && audioRef.current) {
                 // Attempt to play; catch to avoid uncaught promise rejection
                 audioRef.current.currentTime = 0;
                 audioRef.current.play().catch(() => {});
@@ -145,12 +140,7 @@ export default function ClientChats() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      onClick={() => {
-                        const current = localStorage.getItem('chatSoundEnabled');
-                        const next = current === 'false';
-                        localStorage.setItem('chatSoundEnabled', next ? 'true' : 'false');
-                        setSoundEnabled(next);
-                      }}
+                      onClick={() => setPreference('chatSoundEnabled', !soundEnabled)}
                       className="gap-2"
                     >
                       {soundEnabled ? (

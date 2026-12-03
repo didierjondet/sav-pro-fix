@@ -1,4 +1,6 @@
-import { useState, useMemo, useEffect, useCallback } from 'react';
+import { useUserPreferences } from '@/hooks/useUserPreferences';
+import { todaySavListFilters } from '@/lib/userPreferences';
+import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { cn } from '@/lib/utils';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { multiWordSearch } from '@/utils/searchUtils';
@@ -63,8 +65,6 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { FamilyChip } from '@/components/sav/ProductFamilyChips';
 import { useProductFamilies } from '@/hooks/useProductFamilies';
 
-const STORAGE_KEY = 'fixway_sav_filters';
-
 const DEFAULT_FILTERS = {
   filterType: 'all',
   statusFilter: 'all',
@@ -89,28 +89,14 @@ const COLOR_FILTER_LABELS: Record<string, string> = {
   other: 'Autre',
 };
 
-function loadSavedFilters() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    const today = new Date().toISOString().slice(0, 10);
-    if (parsed.savedDate !== today) {
-      localStorage.removeItem(STORAGE_KEY);
-      return null;
-    }
-    return parsed;
-  } catch {
-    localStorage.removeItem(STORAGE_KEY);
-    return null;
-  }
-}
-
 const isFilterModified = (key: keyof typeof DEFAULT_FILTERS, value: string | number) => 
   value !== DEFAULT_FILTERS[key];
 
 export default function SAVList() {
-  const saved = useMemo(() => loadSavedFilters(), []);
+  const { preferences, setPreference, isLoaded: prefsLoaded } = useUserPreferences();
+  const saved = useMemo(() => todaySavListFilters(preferences.savListFilters), []);
+  // Filtres du compte appliqués une seule fois, dès que les préférences sont chargées
+  const filtersAppliedRef = useRef(prefsLoaded);
   const [searchTerm, setSearchTerm] = useState('');
   const [filterType, setFilterType] = useState(saved?.filterType ?? DEFAULT_FILTERS.filterType);
   const [statusFilter, setStatusFilter] = useState(saved?.statusFilter ?? DEFAULT_FILTERS.statusFilter);
@@ -127,23 +113,30 @@ export default function SAVList() {
   const [showWizard, setShowWizard] = useState(false);
   const [showModeDialog, setShowModeDialog] = useState(false);
   const [wizardPrefill, setWizardPrefill] = useState<Partial<MobileSavPayload> | null>(null);
-  const [viewMode, setViewMode] = useState<'standard' | 'compact'>(() => {
-    // La vue est liée au mode simplifié : simplifié → compact, normal → standard
-    const isSimplified = localStorage.getItem('fixway_simplified_view') === 'true';
-    return isSimplified ? 'compact' : 'standard';
-  });
+  // La vue est liée au mode simplifié : simplifié → compact, normal → standard
+  const [viewMode, setViewMode] = useState<'standard' | 'compact'>(() => (preferences.simplifiedView ? 'compact' : 'standard'));
 
   // Basculer automatiquement la vue quand le mode simplifié change
   useEffect(() => {
-    const handler = (e: Event) => {
-      const isSimplified = (e as CustomEvent).detail as boolean;
-      const mode = isSimplified ? 'compact' : 'standard';
-      setViewMode(mode);
-      localStorage.setItem('fixway_sav_view_mode', mode);
-    };
-    window.addEventListener('simplifiedViewChanged', handler);
-    return () => window.removeEventListener('simplifiedViewChanged', handler);
-  }, []);
+    const mode = preferences.simplifiedView ? 'compact' : 'standard';
+    setViewMode(mode);
+    if (prefsLoaded && preferences.savViewMode !== mode) setPreference('savViewMode', mode);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preferences.simplifiedView]);
+
+  useEffect(() => {
+    if (!prefsLoaded || filtersAppliedRef.current) return;
+    filtersAppliedRef.current = true;
+    const f = todaySavListFilters(preferences.savListFilters);
+    if (!f) return;
+    setFilterType(f.filterType ?? DEFAULT_FILTERS.filterType);
+    setStatusFilter(f.statusFilter ?? DEFAULT_FILTERS.statusFilter);
+    setColorFilter(f.colorFilter ?? DEFAULT_FILTERS.colorFilter);
+    setGradeFilter(f.gradeFilter ?? DEFAULT_FILTERS.gradeFilter);
+    setSortOrder(f.sortOrder ?? DEFAULT_FILTERS.sortOrder);
+    setItemsPerPage(f.itemsPerPage ?? DEFAULT_FILTERS.itemsPerPage);
+    setFamilyIds(Array.isArray(f.familyIds) ? f.familyIds : []);
+  }, [prefsLoaded, preferences.savListFilters]);
   const { cases, loading, deleteCase, refetch, updateCaseStatus } = useSAVCases();
   const { shop } = useShop();
   const { savWithUnreadMessages } = useSAVUnreadMessages();
@@ -211,10 +204,11 @@ export default function SAVList() {
     }
   }, [searchParams]);
 
-  // Sauvegarder les filtres dans le localStorage à chaque changement
+  // Sauvegarder les filtres sur le compte à chaque changement (écritures regroupées)
   useEffect(() => {
+    if (!filtersAppliedRef.current) return;
     const today = new Date().toISOString().slice(0, 10);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+    setPreference('savListFilters', {
       filterType,
       statusFilter,
       colorFilter,
@@ -223,8 +217,8 @@ export default function SAVList() {
       itemsPerPage,
       familyIds,
       savedDate: today,
-    }));
-  }, [filterType, statusFilter, colorFilter, gradeFilter, sortOrder, itemsPerPage, familyIds]);
+    });
+  }, [filterType, statusFilter, colorFilter, gradeFilter, sortOrder, itemsPerPage, familyIds, setPreference]);
 
   const resetFilters = useCallback(() => {
     setFilterType(DEFAULT_FILTERS.filterType);
@@ -234,7 +228,6 @@ export default function SAVList() {
     setSortOrder(DEFAULT_FILTERS.sortOrder);
     setItemsPerPage(DEFAULT_FILTERS.itemsPerPage);
     setFamilyIds([]);
-    localStorage.removeItem(STORAGE_KEY);
     toast.success('Filtres réinitialisés');
   }, []);
 
@@ -277,8 +270,7 @@ export default function SAVList() {
   };
 
   const openComputerFlow = (mobilePayload?: Partial<MobileSavPayload>) => {
-    const isSimplified = localStorage.getItem('fixway_simplified_view') === 'true';
-    if (isSimplified) {
+    if (preferences.simplifiedView) {
       setWizardPrefill(mobilePayload || null);
       setShowWizard(true);
     } else {
@@ -695,7 +687,7 @@ export default function SAVList() {
                         onCheckedChange={(checked) => {
                           const mode = checked ? 'compact' : 'standard';
                           setViewMode(mode);
-                          localStorage.setItem('fixway_sav_view_mode', mode);
+                          setPreference('savViewMode', mode);
                         }}
                       />
                       <Label htmlFor="view-mode" className="text-sm cursor-pointer">

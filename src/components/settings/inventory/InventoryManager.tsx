@@ -1,3 +1,4 @@
+import { useUserPreferences } from '@/hooks/useUserPreferences';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStorageZones } from '@/hooks/useStorageZones';
 import { MapPin } from 'lucide-react';
@@ -32,7 +33,6 @@ import {
   type InventorySessionItem,
 } from './types';
 
-const OPEN_TABS_KEY = 'fixway_inventory_open_tabs';
 
 function getErrorMessage(error: unknown) {
   return error instanceof Error ? error.message : 'Une erreur est survenue.';
@@ -79,20 +79,21 @@ export function InventoryManager({ canApplyStock }: { canApplyStock: boolean }) 
 
   // ----- Tabs state -----
   const [activeTab, setActiveTab] = useState<string>('general');
-  const [openTabIds, setOpenTabIds] = useState<string[]>(() => {
-    try {
-      const raw = localStorage.getItem(OPEN_TABS_KEY);
-      return raw ? (JSON.parse(raw) as string[]) : [];
-    } catch {
-      return [];
-    }
-  });
+  const { preferences: userPrefs, setPreference: setUserPreference, isLoaded: prefsLoaded } = useUserPreferences();
+  const [openTabIds, setOpenTabIds] = useState<string[]>(() => userPrefs.inventoryOpenTabs);
+  // Onglets du compte repris une fois chargés, puis enregistrés à chaque changement
+  const tabsAppliedRef = useRef(prefsLoaded);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(OPEN_TABS_KEY, JSON.stringify(openTabIds));
-    } catch { /* noop */ }
-  }, [openTabIds]);
+    if (!prefsLoaded || tabsAppliedRef.current) return;
+    tabsAppliedRef.current = true;
+    setOpenTabIds(userPrefs.inventoryOpenTabs);
+  }, [prefsLoaded, userPrefs.inventoryOpenTabs]);
+
+  useEffect(() => {
+    if (!tabsAppliedRef.current) return;
+    setUserPreference('inventoryOpenTabs', openTabIds);
+  }, [openTabIds, setUserPreference]);
 
   // Sync currentSessionId with active tab
   useEffect(() => {

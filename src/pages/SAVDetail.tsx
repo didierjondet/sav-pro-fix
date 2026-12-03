@@ -1,3 +1,4 @@
+import { useUserPreferences } from '@/hooks/useUserPreferences';
 import { ProductFamilyBadgeEditor } from '@/components/sav/ProductFamilyChips';
 import { useState, useEffect, useRef } from 'react';
 import { useParams } from 'react-router-dom';
@@ -63,6 +64,7 @@ import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
 const TAB_ACTIVE_CLASSES = 'data-[state=active]:bg-primary/15 data-[state=active]:text-primary data-[state=active]:shadow-sm';
 const STICKY_HEADER_CLASSES = 'sticky top-0 z-30 bg-primary/10 border-b-2 border-primary/40 shadow-sm backdrop-blur supports-[backdrop-filter]:bg-primary/10';
 export default function SAVDetail() {
+  const { preferences: userPrefs, setPreference: setUserPreference } = useUserPreferences();
   const {
     id
   } = useParams<{
@@ -423,17 +425,12 @@ export default function SAVDetail() {
       variant: 'destructive' as const
     }
   };
-  const isSimplifiedView = typeof window !== 'undefined' && localStorage.getItem('fixway_simplified_view') === 'true';
+  const isSimplifiedView = userPrefs.simplifiedView;
 
   if (isSimplifiedView) {
     const customerFullName = `${savCase.customer?.first_name || ''} ${savCase.customer?.last_name || ''}`.trim();
     const contactName = savCase.sav_type === 'client' ? customerFullName : (savCase.external_contact_name || 'Contact externe');
-    const initialTab = (() => {
-      try {
-        const t = localStorage.getItem('fixway_sav_detail_tab') || 'apercu';
-        return t === 'impression' ? 'documents' : t;
-      } catch { return 'apercu'; }
-    })();
+    const initialTab = userPrefs.savDetailTab === 'impression' ? 'documents' : (userPrefs.savDetailTab || 'apercu');
     return (
       <main className="flex-1 overflow-y-auto">
         {/* Bandeau sticky de contexte */}
@@ -474,7 +471,7 @@ export default function SAVDetail() {
         <div className="max-w-5xl mx-auto p-4 md:p-6">
           <Tabs
             defaultValue={initialTab}
-            onValueChange={(v) => { try { localStorage.setItem('fixway_sav_detail_tab', v); } catch {} }}
+            onValueChange={(v) => setUserPreference('savDetailTab', v)}
             className="space-y-4"
           >
             <TabsList className="w-full justify-start overflow-x-auto">
@@ -970,13 +967,7 @@ export default function SAVDetail() {
 
   const customerFullNameStd = `${savCase.customer?.first_name || ''} ${savCase.customer?.last_name || ''}`.trim();
   const contactNameStd = savCase.sav_type === 'client' ? customerFullNameStd : (savCase.external_contact_name || 'Contact externe');
-  const initialTabStd = (() => {
-    try {
-      const t = localStorage.getItem('fixway_sav_detail_tab') || 'apercu';
-      return t === 'impression' ? 'documents' : t;
-    } catch { return 'apercu'; }
-
-  })();
+  const initialTabStd = userPrefs.savDetailTab === 'impression' ? 'documents' : (userPrefs.savDetailTab || 'apercu');
 
   return (
     <main className="flex-1 overflow-y-auto">
@@ -1070,7 +1061,7 @@ export default function SAVDetail() {
       <div className="max-w-6xl mx-auto p-4 md:p-6">
         <Tabs
           defaultValue={initialTabStd}
-          onValueChange={(v) => { try { localStorage.setItem('fixway_sav_detail_tab', v); } catch {} }}
+          onValueChange={(v) => setUserPreference('savDetailTab', v)}
           className="space-y-4"
         >
           <TabsList className="w-full justify-start overflow-x-auto">

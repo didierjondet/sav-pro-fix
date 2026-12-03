@@ -1,3 +1,4 @@
+import { useUserPreferences } from '@/hooks/useUserPreferences';
 import { memo, useMemo, useState, useEffect } from 'react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -101,17 +102,8 @@ function SidebarComponent({
 
   // Simplified view state
   const [showAllLateSAV, setShowAllLateSAV] = useState(false);
-  const [isSimplifiedView, setIsSimplifiedView] = useState(() => {
-    return localStorage.getItem('fixway_simplified_view') === 'true';
-  });
-
-  useEffect(() => {
-    const handler = (e: Event) => {
-      setIsSimplifiedView((e as CustomEvent).detail);
-    };
-    window.addEventListener('simplifiedViewChanged', handler);
-    return () => window.removeEventListener('simplifiedViewChanged', handler);
-  }, []);
+  const { preferences } = useUserPreferences();
+  const isSimplifiedView = preferences.simplifiedView;
 
   const simplifiedPaths = ['/sav', '/sav-partenaires', '/quotes', '/tests', '/agenda', '/client-chats'];
   const openConversationsCount = (savWithUnreadMessages || []).length;

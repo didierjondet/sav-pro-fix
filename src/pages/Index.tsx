@@ -1,3 +1,4 @@
+import { useUserPreferences } from '@/hooks/useUserPreferences';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
@@ -36,15 +37,13 @@ const Index = () => {
     }
   }, [user, authLoading, navigate]);
 
-  // Redirect to /sav if simplified view is active (from permissions or localStorage)
+  // Redirect to /sav if simplified view is active (account preference)
+  const { preferences, isLoaded: prefsLoaded } = useUserPreferences();
   useEffect(() => {
-    if (!authLoading && user && !permLoading) {
-      const isSimplified = localStorage.getItem('fixway_simplified_view') === 'true';
-      if (isSimplified) {
-        navigate('/sav');
-      }
+    if (!authLoading && user && !permLoading && prefsLoaded && preferences.simplifiedView) {
+      navigate('/sav');
     }
-  }, [user, authLoading, permLoading, navigate]);
+  }, [user, authLoading, permLoading, prefsLoaded, preferences.simplifiedView, navigate]);
 
   // Rediriger les super admins vers /super-admin SAUF s'ils sont en mode impersonation
   useEffect(() => {

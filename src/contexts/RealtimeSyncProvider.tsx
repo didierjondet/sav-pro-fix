@@ -42,6 +42,7 @@ export function RealtimeSyncProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const { shop } = useShop();
   const shopId = shop?.id ?? null;
+  const userId = user?.id ?? null;
   const active = !!user && !!shopId;
   const queryClient = useQueryClient();
 
@@ -88,7 +89,7 @@ export function RealtimeSyncProvider({ children }: { children: ReactNode }) {
   }, [invalidatePrefixes]);
 
   const subscribe = useCallback(() => {
-    if (!shopId) return;
+    if (!shopId || !userId) return;
     closeChannel();
     const suffix = Math.random().toString(36).slice(2, 10);
     let channel = supabase.channel(`shop-sync-${shopId}-${suffix}`);
@@ -100,7 +101,7 @@ export function RealtimeSyncProvider({ children }: { children: ReactNode }) {
           event: '*',
           schema: 'public',
           table: entry.table,
-          ...(entry.shopScoped ? { filter: `shop_id=eq.${shopId}` } : {}),
+          ...(entry.filterBy ? { filter: `${entry.filterBy}=eq.${entry.filterBy === 'shop_id' ? shopId : userId}` } : {}),
         },
         (payload: any) => {
           setLastEventAt(new Date());
@@ -139,7 +140,7 @@ export function RealtimeSyncProvider({ children }: { children: ReactNode }) {
         retryTimerRef.current = setTimeout(() => subscribeRef.current(), delay);
       }
     });
-  }, [shopId, closeChannel, flush, resync]);
+  }, [shopId, userId, closeChannel, flush, resync]);
 
   subscribeRef.current = subscribe;
 

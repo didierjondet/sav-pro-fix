@@ -1,3 +1,4 @@
+import { useUserPreferences } from '@/hooks/useUserPreferences';
 import { useState, useMemo, useEffect, ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Plus, HardDrive, Calendar, Info, Medal, Trophy, Award, Lock, LockOpen } from 'lucide-react';
@@ -90,13 +91,8 @@ function DashboardWidgetContainer({ widgetId, children }: DashboardWidgetContain
 export function SAVDashboard() {
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [isWidgetDialogOpen, setIsWidgetDialogOpen] = useState(false);
-  const [isLayoutUnlocked, setIsLayoutUnlocked] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    return localStorage.getItem('fixway_dashboard_layout_unlocked') === 'true';
-  });
-  useEffect(() => {
-    try { localStorage.setItem('fixway_dashboard_layout_unlocked', String(isLayoutUnlocked)); } catch {}
-  }, [isLayoutUnlocked]);
+  const { preferences: userPrefs, setPreference: setUserPreference } = useUserPreferences();
+  const isLayoutUnlocked = userPrefs.dashboardLayoutUnlocked;
   const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
   const { cases, loading } = useSAVCases();
   const { shop } = useShop();
@@ -1098,7 +1094,7 @@ export function SAVDashboard() {
                 <Button
                   variant="outline"
                   size="icon"
-                  onClick={() => setIsLayoutUnlocked((v) => !v)}
+                  onClick={() => setUserPreference('dashboardLayoutUnlocked', !isLayoutUnlocked)}
                   className={isLayoutUnlocked ? 'text-primary ring-2 ring-primary/40' : ''}
                   aria-label={isLayoutUnlocked ? 'Verrouiller la disposition' : 'Déverrouiller la disposition'}
                 >

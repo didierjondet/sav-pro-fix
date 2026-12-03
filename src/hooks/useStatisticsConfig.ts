@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useShop } from './useShop';
+import { useUserPreferences } from './useUserPreferences';
+import { getPreferencesSnapshot } from '@/lib/userPreferences';
 
 export interface StatisticModule {
   id: string;
@@ -52,29 +54,27 @@ const DEFAULT_MODULES: StatisticModule[] = [
 ];
 
 
-const STORAGE_KEY = 'statisticsConfig';
-
 export const useStatisticsConfig = () => {
   const [modules, setModules] = useState<StatisticModule[]>([]);
   const [loading, setLoading] = useState(true);
   const [revision, setRevision] = useState(0); // Compteur pour forcer le rechargement
   const { shop } = useShop();
+  // Modules standard : préférences du compte (activation + ordre)
+  const { preferences, setPreference } = useUserPreferences();
+  const savedModulesSignature = JSON.stringify(preferences.statisticsModules);
 
   const loadConfig = async () => {
     try {
       // 1. TOUJOURS partir de DEFAULT_MODULES complet (23 widgets)
       let mergedModules = [...DEFAULT_MODULES];
       
-      // 2. Charger les préférences depuis localStorage (seulement enabled et order)
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
+      // 2. Préférences du compte (seulement enabled et order)
+      const savedPrefs = getPreferencesSnapshot().statisticsModules;
+      if (savedPrefs.length) {
         try {
-          const savedPrefs = JSON.parse(saved);
-          console.log('📦 Preferences loaded from localStorage:', savedPrefs.length);
-          
           // Merger les préférences avec DEFAULT_MODULES
           mergedModules = DEFAULT_MODULES.map(defaultModule => {
-            const savedPref = savedPrefs.find((s: StatisticModule) => s.id === defaultModule.id);
+            const savedPref = savedPrefs.find((s) => s.id === defaultModule.id);
             if (savedPref) {
               return {
                 ...defaultModule,
@@ -85,7 +85,7 @@ export const useStatisticsConfig = () => {
             return defaultModule;
           });
         } catch (e) {
-          console.warn('⚠️ Error parsing localStorage, using defaults:', e);
+          console.warn('⚠️ Error reading statistics preferences, using defaults:', e);
         }
       }
 
@@ -140,11 +140,11 @@ export const useStatisticsConfig = () => {
 
   useEffect(() => {
     loadConfig();
-  }, [shop?.id, revision]); // Rechargement automatique quand revision change
+  }, [shop?.id, revision, savedModulesSignature]); // Rechargement quand revision ou préférences changent
 
   const saveConfig = async (newModules: StatisticModule[]) => {
     const standard = newModules.filter(m => !m.isCustom);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(standard));
+    setPreference('statisticsModules', standard.map(m => ({ id: m.id, enabled: m.enabled, order: m.order })));
     setModules(newModules);
   };
 

@@ -12,6 +12,7 @@ import { useSubscription } from '@/hooks/useSubscription';
 import { useProfile, clearImpersonation } from '@/hooks/useProfile';
 import { useRolePermissions } from '@/hooks/useRolePermissions';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { useUserPreferences } from '@/hooks/useUserPreferences';
 import { useNavigate } from 'react-router-dom';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -65,30 +66,23 @@ const Header = ({
   const [isSyncing, setIsSyncing] = useState(false);
   const { rolePermissions, loading: permLoading } = useRolePermissions();
 
-  const [isSimplifiedView, setIsSimplifiedView] = useState(() => {
-    const stored = localStorage.getItem('fixway_simplified_view');
-    if (stored !== null) return stored === 'true';
-    return false;
-  });
+  const { preferences, setPreference, setPreferences, isLoaded: prefsLoaded } = useUserPreferences();
+  const isSimplifiedView = preferences.simplifiedView;
 
-  // Apply role default for simplified view — reset when role changes
+  // Apply role default for simplified view — once per role, stored on the account
   useEffect(() => {
-    if (permLoading) return;
-    const roleKey = `fixway_simplified_view_role_${profile?.role || 'unknown'}`;
-    const alreadyApplied = localStorage.getItem(roleKey);
-    if (!alreadyApplied) {
-      const shouldSimplify = rolePermissions.simplified_view_default;
-      setIsSimplifiedView(shouldSimplify);
-      localStorage.setItem('fixway_simplified_view', String(shouldSimplify));
-      localStorage.setItem(roleKey, 'true');
-      window.dispatchEvent(new CustomEvent('simplifiedViewChanged', { detail: shouldSimplify }));
+    if (permLoading || !prefsLoaded) return;
+    const role = profile?.role || 'unknown';
+    if (!preferences.simplifiedViewRoleApplied[role]) {
+      setPreferences({
+        simplifiedView: rolePermissions.simplified_view_default,
+        simplifiedViewRoleApplied: { [role]: true },
+      });
     }
-  }, [rolePermissions.simplified_view_default, permLoading, profile?.role]);
+  }, [rolePermissions.simplified_view_default, permLoading, prefsLoaded, profile?.role, preferences.simplifiedViewRoleApplied, setPreferences]);
 
   const handleSimplifiedToggle = (checked: boolean) => {
-    setIsSimplifiedView(checked);
-    localStorage.setItem('fixway_simplified_view', String(checked));
-    window.dispatchEvent(new CustomEvent('simplifiedViewChanged', { detail: checked }));
+    setPreference('simplifiedView', checked);
     if (checked) {
       navigate('/sav');
     }
