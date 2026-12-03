@@ -159,8 +159,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       });
       
-      // Déconnexion Supabase avec scope global
-      await supabase.auth.signOut({ scope: 'global' });
+      // Déconnexion de ce poste uniquement (les autres postes du compte restent connectés)
+      await supabase.auth.signOut({ scope: 'local' });
       
       // Redirection forcée avec rechargement complet
       window.location.replace('/auth');
@@ -179,7 +179,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       console.log('🔄 Reset complet de l\'authentification...');
       
       // Étape 1: Déconnexion complète
-      await supabase.auth.signOut({ scope: 'global' });
+      await supabase.auth.signOut({ scope: 'local' });
       
       // Étape 2: Nettoyage total des données
       localStorage.clear();

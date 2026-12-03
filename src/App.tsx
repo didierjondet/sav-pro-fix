@@ -2,8 +2,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
-import { get, set, del } from "idb-keyval";
+import { del } from "idb-keyval";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { HelmetProvider } from "react-helmet-async";
 import { ThemeProvider } from "next-themes";
@@ -82,7 +81,7 @@ import Cookies from "./pages/legal/Cookies";
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: 1000 * 60 * 5, // 5 minutes par défaut - réduit de 15 min
+      staleTime: 30 * 1000, // 30 s : la vérité reste le serveur
       gcTime: 1000 * 60 * 60, // 1 heure - réduit de 24h pour économiser mémoire
       retry: 1,
       refetchOnWindowFocus: true, // ✅ Réactiver pour synchronisation multi-sessions
@@ -92,18 +91,8 @@ const queryClient = new QueryClient({
   },
 });
 
-// Persister pour cache IndexedDB avec stratégie stale-while-revalidate
-const persister = {
-  persistClient: async (client: any) => {
-    await set('FIXWAY_REACT_QUERY_CACHE', client);
-  },
-  restoreClient: async () => {
-    return await get('FIXWAY_REACT_QUERY_CACHE');
-  },
-  removeClient: async () => {
-    await del('FIXWAY_REACT_QUERY_CACHE');
-  },
-};
+// Les données viennent toujours du serveur : on supprime une fois l'ancien cache disque par poste.
+del('FIXWAY_REACT_QUERY_CACHE').catch(() => {});
 
 const App = () => {
   // Débloquer l'audio au premier clic/tap pour permettre les notifications automatiques
@@ -123,19 +112,7 @@ const App = () => {
 
   return (
     <HelmetProvider>
-    <PersistQueryClientProvider
-    client={queryClient} 
-    persistOptions={{ 
-      persister,
-      maxAge: 1000 * 60 * 30, // 30 minutes - réduit de 24h pour synchronisation multi-sessions
-      dehydrateOptions: {
-        shouldDehydrateQuery: (query) => {
-          // Ne persister que les queries réussies et non en erreur
-          return query.state.status === 'success';
-        },
-      },
-    }}
-  >
+    <QueryClientProvider client={queryClient}>
     <ThemeProvider attribute="class" defaultTheme="light" enableSystem>
       <AuthProvider>
         <ShopProvider>
@@ -229,7 +206,7 @@ const App = () => {
       </ShopProvider>
     </AuthProvider>
     </ThemeProvider>
-  </PersistQueryClientProvider>
+  </QueryClientProvider>
     </HelmetProvider>
   );
 };
