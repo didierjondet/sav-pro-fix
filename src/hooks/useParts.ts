@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import { useShop } from '@/hooks/useShop';
+import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
 
 export interface Part {
   id: string;
@@ -119,27 +120,17 @@ export function useParts() {
 
     if (!shop?.id) return;
 
-    // Realtime: refetch on any parts change for this shop
-    const channel = supabase
-      .channel(`parts-changes-${shop.id}`)
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'parts', filter: `shop_id=eq.${shop.id}` },
-        () => {
-          fetchParts();
-        }
-      )
-      .subscribe();
-
     // Fallback event (dispatched by hooks that mutate stock)
     const onStockEvent = () => fetchParts();
     window.addEventListener('parts-stock-updated', onStockEvent);
 
     return () => {
-      supabase.removeChannel(channel);
       window.removeEventListener('parts-stock-updated', onStockEvent);
     };
   }, [shop?.id]);
+
+  // Temps réel : changements de pièces diffusés par RealtimeSyncProvider
+  useRealtimeEvent(['parts'], () => { fetchParts(); }, !!shop?.id);
 
   // Fonction pour trouver des pièces similaires
   const findSimilarParts = (name: string, excludeId?: string): Part[] => {

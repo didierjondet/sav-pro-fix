@@ -98,30 +98,7 @@ export function useQuotes() {
     refetchOnMount: true, // toujours recharger à l'arrivée sur la page pour voir les acceptations client
   });
 
-  useEffect(() => {
-    if (!user) return;
-
-    // Set up real-time listener for quotes
-    const channel = supabase
-      .channel('quotes-changes')
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'quotes'
-        },
-        (payload) => {
-          console.log('📋 Quote change detected:', payload);
-          queryClient.invalidateQueries({ queryKey: ['quotes'] });
-        }
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [user, queryClient]);
+  // Temps réel : géré par RealtimeSyncProvider (table quotes → ['quotes'])
 
   const createQuote = async (quoteData: Omit<Quote, 'id' | 'created_at' | 'updated_at' | 'shop_id' | 'quote_number'>) => {
     try {

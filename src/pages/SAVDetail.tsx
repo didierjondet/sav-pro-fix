@@ -57,6 +57,7 @@ import { getDeviceColorInfo } from '@/lib/deviceColors';
 import { FileText } from 'lucide-react';
 import { SAVQuotesTab, useSAVCaseQuotes, getSAVQuotesIndicator } from '@/components/sav/SAVQuotesTab';
 import { SAVPaymentCard } from '@/components/sav/SAVPaymentCard';
+import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
 
 
 const TAB_ACTIVE_CLASSES = 'data-[state=active]:bg-primary/15 data-[state=active]:text-primary data-[state=active]:shadow-sm';
@@ -156,17 +157,10 @@ export default function SAVDetail() {
     }
   }, [cases, id]);
 
-  // Mise à jour en temps réel du SAV case et des pièces
-  useEffect(() => {
-    if (!id) return;
-    const channel = supabase.channel('sav-case-realtime').on('postgres_changes', {
-      event: '*',
-      schema: 'public',
-      table: 'sav_cases',
-      filter: `id=eq.${id}`
-    }, payload => {
-      console.log('SAV case updated:', payload);
-      if (payload.eventType === 'UPDATE' && payload.new) {
+  // Mise à jour en temps réel du SAV ouvert (diffusée par RealtimeSyncProvider).
+  // Le total recalculé après un changement de pièces arrive aussi par cette mise à jour.
+  useRealtimeEvent(['sav_cases'], payload => {
+      if (payload.eventType === 'UPDATE' && payload.new && payload.new.id === id) {
         setSavCase((prevCase: any) => {
           const customerChanged = payload.new.customer_id !== prevCase?.customer_id;
           if (customerChanged) {
@@ -202,21 +196,8 @@ export default function SAVDetail() {
         }
       }
 
-    }).on('postgres_changes', {
-      event: '*',
-      schema: 'public',
-      table: 'sav_parts',
-      filter: `sav_case_id=eq.${id}`
-    }, payload => {
-      console.log('SAV parts updated:', payload);
-      // Recalculer le prix total automatiquement
-      // Le trigger de la base de données se charge déjà de mettre à jour le total_cost dans sav_cases
-      // La mise à jour sera captée par l'écoute sur sav_cases ci-dessus
-    }).subscribe();
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [id]);
+  }, !!id);
+
   const generateTrackingUrl = () => {
     if (!savCase?.tracking_slug) return '';
     return `${getPublicAppOrigin()}/track/${savCase.tracking_slug}`;

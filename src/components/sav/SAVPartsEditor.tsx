@@ -15,6 +15,7 @@ import { useToast } from '@/hooks/use-toast';
 import { PartForm } from '@/components/parts/PartForm';
 import { logSAVChange, getCurrentUserName } from '@/hooks/useSAVAuditLog';
 import { BillingTotalsSummary } from '@/components/billing/BillingTotalsSummary';
+import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
 
 interface SAVPart {
   id: string;
@@ -100,23 +101,18 @@ export function SAVPartsEditor({ savCaseId, onPartsUpdated, trigger, defaultSear
     if (!open) return;
     fetchSAVParts();
 
-    const channel = supabase
-      .channel(`sav-parts-editor-${savCaseId}`)
-      .on(
-        'postgres_changes',
-        { event: 'UPDATE', schema: 'public', table: 'parts' },
-        () => fetchSAVParts()
-      )
-      .subscribe();
-
     const onStockEvent = () => fetchSAVParts();
     window.addEventListener('parts-stock-updated', onStockEvent);
 
     return () => {
-      supabase.removeChannel(channel);
       window.removeEventListener('parts-stock-updated', onStockEvent);
     };
   }, [open, savCaseId]);
+
+  // Stock modifié ailleurs (diffusé par RealtimeSyncProvider)
+  useRealtimeEvent(['parts'], (d) => {
+    if (d.table === '*' || d.eventType === 'UPDATE') fetchSAVParts();
+  }, open);
 
   // Pré-remplir la recherche avec la marque + modèle de l'appareil du SAV
   useEffect(() => {

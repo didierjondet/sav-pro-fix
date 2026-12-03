@@ -45,20 +45,7 @@ export function BuybackMessageThread({ requestId, shopId, as }: Props) {
     },
   });
 
-  useEffect(() => {
-    const channel = supabase
-      .channel(`buyback-msg-${requestId}-${shopId}`)
-      .on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'buyback_messages', filter: `request_id=eq.${requestId}` },
-        () => qc.invalidateQueries({ queryKey: key }),
-      )
-      .subscribe();
-    return () => {
-      supabase.removeChannel(channel);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [requestId, shopId]);
+  // Temps réel : géré par RealtimeSyncProvider (buyback_messages → ['buyback-messages'])
 
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: 'nearest' });

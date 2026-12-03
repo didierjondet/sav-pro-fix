@@ -8,6 +8,7 @@ import { HelmetProvider } from "react-helmet-async";
 import { ThemeProvider } from "next-themes";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { ShopProvider } from "@/contexts/ShopContext";
+import { RealtimeSyncProvider } from "@/contexts/RealtimeSyncProvider";
 import { LimitDialogProvider } from "@/contexts/LimitDialogContext";
 import { useEffect } from "react";
 import { unlockAudio } from "@/hooks/useNotificationSound";
@@ -116,6 +117,7 @@ const App = () => {
     <ThemeProvider attribute="class" defaultTheme="light" enableSystem>
       <AuthProvider>
         <ShopProvider>
+          <RealtimeSyncProvider>
             <DelayNotificationProvider>
               <LimitDialogProvider>
                 <TooltipProvider>
@@ -203,6 +205,7 @@ const App = () => {
             </LimitDialogProvider>
           </DelayNotificationProvider>
 
+          </RealtimeSyncProvider>
       </ShopProvider>
     </AuthProvider>
     </ThemeProvider>

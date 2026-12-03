@@ -71,18 +71,7 @@ export function useLoanerLoans(savCaseId?: string) {
     queryClient.invalidateQueries({ queryKey: ['loaner-equipment', shopId] });
   };
 
-  // Retour validé depuis un téléphone (QR du document de restitution) : mise à jour en direct
-  useEffect(() => {
-    if (!shopId || !savCaseId) return;
-    const channel = supabase
-      .channel(`loaner-loans-${savCaseId}-${Math.random().toString(36).slice(2)}`)
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'loaner_loans', filter: `sav_case_id=eq.${savCaseId}` }, () => {
-        queryClient.invalidateQueries({ queryKey: ['loaner-loans', shopId] });
-        queryClient.invalidateQueries({ queryKey: ['loaner-equipment', shopId] });
-      })
-      .subscribe();
-    return () => { supabase.removeChannel(channel); };
-  }, [shopId, savCaseId, queryClient]);
+  // Retour validé depuis un téléphone : mis à jour par RealtimeSyncProvider (loaner_loans)
 
 
   const createLoan = useMutation({

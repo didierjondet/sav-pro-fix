@@ -3,6 +3,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 
 import { SupportMessage } from './useSupport';
+import { useRealtimeEvent, rowMatches } from '@/hooks/useRealtimeEvent';
 
 export function useSupportMessages(ticketId?: string) {
   const [messages, setMessages] = useState<SupportMessage[]>([]);
@@ -40,22 +41,12 @@ export function useSupportMessages(ticketId?: string) {
   useEffect(() => {
     fetchMessages();
 
-    if (!ticketId) return;
-
-    // Temps réel ciblé sur le ticket ouvert (remplace le polling 30s)
-    const channel = supabase
-      .channel(`support-messages-${ticketId}`)
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'support_messages', filter: `ticket_id=eq.${ticketId}` },
-        () => { fetchMessages(); }
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
   }, [ticketId]);
+
+  // Temps réel ciblé sur le ticket ouvert (diffusé par RealtimeSyncProvider)
+  useRealtimeEvent(['support_messages'], (d) => {
+    if (d.table === '*' || rowMatches(d, 'ticket_id', ticketId)) fetchMessages();
+  }, !!ticketId);
 
   const sendMessage = async (message: string, senderType: 'shop' | 'admin' = 'shop') => {
     if (!ticketId) return;

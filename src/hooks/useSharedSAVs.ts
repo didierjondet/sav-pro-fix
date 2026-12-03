@@ -53,21 +53,7 @@ export function useSharedSAVs() {
     },
   });
 
-  useEffect(() => {
-    if (!user) return;
-    const channel = supabase
-      .channel('shared-savs-changes')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'sav_shares' }, () => {
-        queryClient.invalidateQueries({ queryKey: ['shared-savs'] });
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'sav_share_messages' }, () => {
-        queryClient.invalidateQueries({ queryKey: ['shared-savs'] });
-      })
-      .subscribe();
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [user, queryClient]);
+  // Temps réel : géré par RealtimeSyncProvider (sav_shares, sav_share_messages)
 
   return query;
 }
@@ -124,23 +110,7 @@ export function useShareMessages(shareId?: string) {
     },
   });
 
-  useEffect(() => {
-    if (!shareId) return;
-    const channel = supabase
-      .channel(`share-messages-${shareId}`)
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'sav_share_messages', filter: `share_id=eq.${shareId}` },
-        () => {
-          queryClient.invalidateQueries({ queryKey: ['share-messages', shareId] });
-          queryClient.invalidateQueries({ queryKey: ['shared-savs'] });
-        }
-      )
-      .subscribe();
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [shareId, queryClient]);
+  // Temps réel : géré par RealtimeSyncProvider (sav_share_messages → ['share-messages'])
 
   const sendMessage = async (content: string) => {
     if (!shareId || !content.trim() || !profile?.shop_id) return;

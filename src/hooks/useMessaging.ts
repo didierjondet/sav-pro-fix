@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
+import { useRealtimeEvent, rowMatches } from '@/hooks/useRealtimeEvent';
 
 export interface Message {
   id: string;
@@ -98,20 +99,8 @@ export function useMessaging({ savCaseId, trackingSlug, userType }: UseMessaging
 
     if (!savCaseId && !trackingSlug) return;
 
-    if (savCaseId) {
-      const channel = supabase
-        .channel(`messaging-${savCaseId}`)
-        .on(
-          'postgres_changes',
-          { event: '*', schema: 'public', table: 'sav_messages', filter: `sav_case_id=eq.${savCaseId}` },
-          () => { fetchMessages(); }
-        )
-        .subscribe();
-
-      return () => {
-        supabase.removeChannel(channel);
-      };
-    }
+    // Côté magasin : temps réel diffusé par RealtimeSyncProvider (voir useRealtimeEvent ci-dessous)
+    if (savCaseId) return;
 
     // Page publique de suivi : pas de session temps réel, sondage 60s
     const pollInterval = setInterval(() => {
@@ -122,6 +111,10 @@ export function useMessaging({ savCaseId, trackingSlug, userType }: UseMessaging
       clearInterval(pollInterval);
     };
   }, [savCaseId, trackingSlug, fetchMessages]);
+
+  useRealtimeEvent(['sav_messages'], (d) => {
+    if (d.table === '*' || rowMatches(d, 'sav_case_id', savCaseId)) fetchMessages();
+  }, !!savCaseId);
 
   const sendMessage = useCallback(async (message: string, senderName: string, attachments: any[] = []) => {
     if (!message.trim()) return null;

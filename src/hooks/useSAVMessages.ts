@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
+import { useRealtimeEvent, rowMatches } from '@/hooks/useRealtimeEvent';
 
 
 export interface SAVMessage {
@@ -50,22 +51,12 @@ export function useSAVMessages(savCaseId?: string) {
   useEffect(() => {
     fetchMessages();
 
-    if (!savCaseId) return;
-
-    // Temps réel ciblé sur la conversation ouverte (remplace le polling 30s)
-    const channel = supabase
-      .channel(`sav-messages-${savCaseId}`)
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'sav_messages', filter: `sav_case_id=eq.${savCaseId}` },
-        () => { fetchMessages(); }
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
   }, [savCaseId]);
+
+  // Temps réel ciblé sur la conversation ouverte (diffusé par RealtimeSyncProvider)
+  useRealtimeEvent(['sav_messages'], (d) => {
+    if (d.table === '*' || rowMatches(d, 'sav_case_id', savCaseId)) fetchMessages();
+  }, !!savCaseId);
 
   const sendMessage = async (message: string, senderName: string, senderType: 'shop' | 'client' = 'shop') => {
     if (!savCaseId) return;

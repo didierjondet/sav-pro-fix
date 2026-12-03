@@ -247,22 +247,11 @@ export default function SAVList() {
   const { getVisitCount, loading: visitsLoading, refetch: refetchVisits } = useSAVVisits(savCaseIds);
   const { appointmentsByCase, appointmentsByCustomer } = useSAVAppointments(savCaseIds, customerIds);
 
-  // Mise à jour en temps réel des statuts SAV et des visites
+  // Statuts SAV : mis à jour par RealtimeSyncProvider (sav_cases → ['sav-cases']).
+  // Visites de suivi : canal propre à cette page (table hors synchro magasin).
   useEffect(() => {
     const channel = supabase
-      .channel('sav-list-realtime')
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'sav_cases'
-        },
-        (payload) => {
-          console.log('SAV case status updated:', payload);
-          refetch();
-        }
-      )
+      .channel(`sav-list-visits-${Math.random().toString(36).slice(2)}`)
       .on(
         'postgres_changes',
         {
@@ -270,8 +259,7 @@ export default function SAVList() {
           schema: 'public',
           table: 'sav_tracking_visits'
         },
-        (payload) => {
-          console.log('New SAV visit recorded:', payload);
+        () => {
           refetchVisits();
         }
       )
@@ -280,7 +268,7 @@ export default function SAVList() {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [refetch, refetchVisits]);
+  }, [refetchVisits]);
 
   const handleNewSAV = () => {
     if (checkAndShowLimitDialog('sav')) {

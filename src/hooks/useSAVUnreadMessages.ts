@@ -179,25 +179,7 @@ export function useSAVUnreadMessages() {
     }
   }, [queryClient]);
 
-  useEffect(() => {
-    if (!user) return;
-
-    // Temps réel : on ne recalcule que lorsqu'un message change réellement
-    const channel = supabase
-      .channel('sav-unread-messages')
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'sav_messages' },
-        () => {
-          queryClient.invalidateQueries({ queryKey: ['sav-unread-messages'] });
-        }
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [user, queryClient]);
+  // Temps réel : géré par RealtimeSyncProvider (table sav_messages → ['sav-unread-messages'])
 
   return {
     savWithUnreadMessages,

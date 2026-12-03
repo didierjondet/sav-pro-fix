@@ -11,6 +11,7 @@ import { MessageSquare, Volume2, VolumeX, Search, Eye, Info } from 'lucide-react
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { supabase } from '@/integrations/supabase/client';
 import { useNavigate } from 'react-router-dom';
+import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
 
 interface SelectedChat {
   id: string;
@@ -78,24 +79,12 @@ export default function ClientChats() {
     audioRef.current.preload = 'auto';
   }, []);
 
-  // Realtime sound on new client message for this shop
-  useEffect(() => {
-    if (!profile?.shop_id) return;
-
-    const channel = supabase
-      .channel('client-chat-sound')
-      .on(
-        'postgres_changes',
-        {
-          event: 'INSERT',
-          schema: 'public',
-          table: 'sav_messages',
-          filter: `shop_id=eq.${profile.shop_id}`,
-        },
-        (payload) => {
+  // Son à chaque nouveau message client du magasin (diffusé par RealtimeSyncProvider)
+  useRealtimeEvent(['sav_messages'], (payload) => {
+          if (payload.eventType !== 'INSERT') return;
           try {
             // Only play for client messages and if enabled
-            const row: any = (payload as any).new;
+            const row: any = payload.new;
             if (row?.sender_type === 'client') {
               const pref = localStorage.getItem('chatSoundEnabled');
               const enabled = pref !== 'false';
@@ -106,14 +95,7 @@ export default function ClientChats() {
               }
             }
           } catch {}
-        }
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [profile?.shop_id]);
+  }, !!profile?.shop_id);
 
   const totalUnread = useMemo(
     () => savWithUnreadMessages.reduce((sum, s) => sum + s.unread_count, 0),

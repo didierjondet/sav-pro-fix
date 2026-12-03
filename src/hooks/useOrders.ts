@@ -1,8 +1,9 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import { Part } from '@/hooks/useParts';
 import { computeUncoveredSavNeeds } from '@/lib/orderNeeds';
+import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
 
 export interface OrderItem {
   id: string;
@@ -358,28 +359,20 @@ export function useOrders() {
     
     loadData();
 
-    // Mise à jour en direct : stock, pièces SAV, commandes
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const refresh = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        Promise.all([fetchOrderItems(), fetchPartsNeededForSAV(), fetchPartsNeededForQuotes(), fetchPartsNeedingRestock()]);
-      }, 400);
-    };
-    const channel = supabase
-      .channel(`orders-live-${Math.random().toString(36).slice(2)}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'parts' }, refresh)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'sav_parts' }, refresh)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'order_items' }, refresh)
-      .subscribe();
-    const onVisible = () => { if (document.visibilityState === 'visible') refresh(); };
-    document.addEventListener('visibilitychange', onVisible);
     return () => {
-      clearTimeout(timer);
-      document.removeEventListener('visibilitychange', onVisible);
-      supabase.removeChannel(channel);
+      if (liveRefreshTimer.current) clearTimeout(liveRefreshTimer.current);
     };
   }, []);
+
+  // Mise à jour en direct : stock, pièces SAV, commandes (diffusés par RealtimeSyncProvider,
+  // y compris la resynchronisation au retour du poste)
+  const liveRefreshTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useRealtimeEvent(['parts', 'sav_parts', 'order_items'], () => {
+    if (liveRefreshTimer.current) clearTimeout(liveRefreshTimer.current);
+    liveRefreshTimer.current = setTimeout(() => {
+      Promise.all([fetchOrderItems(), fetchPartsNeededForSAV(), fetchPartsNeededForQuotes(), fetchPartsNeedingRestock()]);
+    }, 400);
+  });
 
   const addToOrder = async (orderData: Omit<OrderItem, 'id' | 'created_at' | 'updated_at' | 'shop_id' | 'ordered'>) => {
     try {

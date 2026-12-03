@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
+import { useRealtimeEvent } from '@/hooks/useRealtimeEvent';
 
 export interface SupportTicket {
   id: string;
@@ -103,28 +104,8 @@ export function useSupport() {
     fetchTickets();
   }, []);
 
-  // Écouter les mises à jour temps réel des tickets
-  useEffect(() => {
-    const channel = supabase
-      .channel('support-tickets')
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'support_tickets'
-        },
-        (payload) => {
-          console.log('Support ticket change:', payload);
-          fetchTickets(); // Rafraîchir la liste
-        }
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, []);
+  // Mises à jour temps réel des tickets (diffusées par RealtimeSyncProvider)
+  useRealtimeEvent(['support_tickets'], () => { fetchTickets(); });
 
   const createTicket = async (ticketData: {
     subject: string;

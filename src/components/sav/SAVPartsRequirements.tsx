@@ -6,6 +6,7 @@ import { CheckCircle, Package, ShoppingCart, Plus, Trash2 } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import { SAVPartsEditor } from '@/components/sav/SAVPartsEditor';
+import { useRealtimeEvent, rowMatches } from '@/hooks/useRealtimeEvent';
 
 interface SAVPartRequirement {
   id: string;
@@ -207,36 +208,20 @@ export function SAVPartsRequirements({ savCaseId, onPartsUpdated }: SAVPartsRequ
   useEffect(() => {
     fetchPartsRequirements();
 
-    // Realtime: refetch when this SAV's parts or any related parts row changes
-    const channel = supabase
-      .channel(`sav-parts-req-${savCaseId}`)
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'sav_parts', filter: `sav_case_id=eq.${savCaseId}` },
-        () => fetchPartsRequirements()
-      )
-      .on(
-        'postgres_changes',
-        { event: 'UPDATE', schema: 'public', table: 'parts' },
-        () => fetchPartsRequirements()
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'order_items', filter: `sav_case_id=eq.${savCaseId}` },
-        () => fetchPartsRequirements()
-      )
-      .subscribe();
-
-
-
     const onStockEvent = () => fetchPartsRequirements();
     window.addEventListener('parts-stock-updated', onStockEvent);
 
     return () => {
-      supabase.removeChannel(channel);
       window.removeEventListener('parts-stock-updated', onStockEvent);
     };
   }, [savCaseId]);
+
+  // Pièces de ce SAV, stock et commandes liées (diffusés par RealtimeSyncProvider)
+  useRealtimeEvent(['sav_parts', 'parts', 'order_items'], (d) => {
+    if (d.table === '*') return fetchPartsRequirements();
+    if (d.table === 'parts') { if (d.eventType === 'UPDATE') fetchPartsRequirements(); return; }
+    if (rowMatches(d, 'sav_case_id', savCaseId)) fetchPartsRequirements();
+  });
 
   if (loading) {
     return (
