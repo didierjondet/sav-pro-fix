@@ -1,37 +1,37 @@
-# Tests téléphones : QR du rapport, alerte « site à risque », application de test installée par câble
+# Nouveau SAV depuis l'historique produit et changement de statut rapide
 
-## 1. QR code du rapport qui ne mène nulle part
-Constat vérifié : Fixway reçoit bien les rapports (dernier le 27/11) avec un lien public `https://fixway.fr/diag/<code>` et la page publique existe.
-Le document imprimé est fabriqué par DiagStation (logiciel installé sur l'ordinateur), pas par Fixway.
-- Étape 1 : vérifier ce que contient le QR (scanner un rapport, ou lire le code de DiagStation) — cause la plus probable : le QR pointe vers une adresse locale de l'ordinateur ou est créé avant que Fixway ait renvoyé le lien.
-- Correctif DiagStation : générer le QR uniquement avec le lien renvoyé par Fixway ; sinon, ne pas afficher de QR.
-- Correctif Fixway : la page publique affiche un message clair si le rapport n'existe pas, au lieu d'une page vide.
+## Ce que j'ai constaté
 
-## 2. Alerte « site à risque » à l'export
-- Étape 1 : identifier quel navigateur/antivirus affiche l'alerte (Chrome « téléchargement dangereux », Windows SmartScreen, ou page d'avertissement).
-- Causes probables : export ouvert en adresse temporaire « blob » ou http, ou fichier DiagStation non signé.
-- Correctif Fixway : export du rapport servi en vrai fichier PDF téléchargé depuis fixway.fr (https), nom de fichier propre.
-- Correctif DiagStation : signature du logiciel Windows (certificat de signature de code) et notarisation Apple pour Mac — supprime les alertes « logiciel non reconnu ». Coût : certificat Windows ~200–400 €/an, compte Apple Developer 99 €/an.
+**Fenêtre « Nouveau SAV pour ce produit »**
+- Elle ne reçoit rien de la fiche en cours : le client déjà choisi ou saisi dans le formulaire n'est pas transmis, elle ne connaît que le client de l'ancien dossier.
+- « Autre client » est une simple liste déroulante, sans recherche, rangée par date de création (les plus récents d'abord) et non par nom.
 
-## 3. Application de test installée automatiquement (façon Piceasoft)
-Ce que fait Piceasoft :
-- Android : DiagStation installe déjà l'application par câble (ADB) — on peut aller plus loin : test écran tactile complet (grille à colorier), boutons volume/power, caméras avant/arrière, flash, vibreur, capteurs, NFC, empreinte.
-- iPhone : Apple interdit l'installation hors App Store sauf avec un certificat. Piceasoft utilise un certificat d'entreprise ou un profil de développeur : le téléphone demande « faire confiance au développeur » — c'est le « certificat accepté ».
-Proposition iPhone :
-- Créer une petite application iOS de test (écran tactile complet, boutons, caméras, micro/HP, capteurs, Face ID/Touch ID via la demande d'authentification système).
-- Installation depuis DiagStation par câble, signée avec un compte Apple Developer (99 €/an, jusqu'à 100 iPhone enregistrés par an) ou Apple Developer Enterprise (réservé aux grandes entreprises, accès difficile). Alternative durable : publier l'app sur l'App Store (gratuite, téléchargement via QR).
-- Limite Face ID : une application peut seulement vérifier que Face ID fonctionne (réussite/échec de l'authentification), pas tester les composants matériels un par un — Piceasoft lit en plus des journaux système via le câble, ce qui demande un travail important côté DiagStation.
+**Changement de statut depuis une carte SAV**
+- À chaque changement, le logiciel enchaîne une dizaine d'allers-retours avec le serveur, l'un après l'autre (relecture du dossier, du statut, du profil, pièces, commandes, historique, journal), puis recharge toute la liste des SAV. La carte ne change qu'à la toute fin : c'est la latence.
+- Je n'ai pas pu retrouver le texte exact des cartes rouges (aucune erreur enregistrée de mon côté). Le correctif affichera un message clair et je vérifierai la cause pendant les essais.
 
-Ce chantier concerne surtout DiagStation (projet séparé). Côté Fixway : recevoir et afficher les nouveaux tests (écran, boutons, caméras, Face ID) dans le rapport et la liste Diags.
+## Ce qui va changer
 
-## Ordre proposé
-1. Vérifier le QR et l'alerte (diagnostic), corriger côté Fixway ce qui en dépend.
-2. Rédiger la fiche technique pour DiagStation (QR, signature des installateurs).
-3. Étendre l'app Android (écran complet, boutons, caméras).
-4. App iPhone signée installée par câble (après choix du compte Apple).
+### 1. Le client déjà rempli est conservé
+- Depuis le formulaire de création (version complète et version simplifiée), la fenêtre proposera en premier, déjà coché : **« Client de la fiche en cours — Nom Prénom »**.
+- Si c'est un client existant, il est rattaché directement. Si c'est un nouveau client saisi à la main, il est créé au moment de valider, avec le même contrôle de doublons que d'habitude.
+- Les choix « Même client que l'ancien dossier », « Autre client » et « Sans client » restent disponibles.
+- Même comportement quand on passe par « Voir l'historique » puis le bouton d'une ligne.
+
+### 2. Recherche de client par nom ou téléphone
+- « Autre client » devient un champ de recherche : on tape un nom, un prénom ou un numéro de téléphone (avec ou sans espaces), les résultats s'affichent au fur et à mesure.
+- Les résultats sont classés par ordre alphabétique (nom puis prénom), avec le téléphone affiché à côté.
+
+### 3. Changement de statut quasi instantané
+- La carte change de statut **immédiatement** au clic.
+- Un seul envoi au serveur est attendu ; l'historique, le journal et la synchronisation des commandes se font ensuite en arrière-plan, sans bloquer l'écran.
+- La liste complète n'est plus rechargée après chaque changement.
+- En cas d'échec, la carte revient à son ancien statut et un message explique la raison.
+- Les règles actuelles ne changent pas : clôture, annulation, libération du stock, pièces commandées.
 
 ## Détails techniques
-- Lien public : `src/lib/diagnostics.ts`, `diagnostics-ingest` renvoie `url` ; QR DiagStation doit utiliser cette réponse.
-- Page `/diag/:token` (`PublicDiagnostic`) : état « rapport introuvable ».
-- Nouveaux champs de tests transmis dans `payload` (aucune modification de schéma nécessaire, `failed_tests` + `payload` jsonb).
-- iOS : installation par câble via libimobiledevice/ideviceinstaller depuis DiagStation, IPA signée (provisioning ad hoc) ; LocalAuthentication pour Face ID.
+- `ProductHistoryBanner` et `ProductHistoryDrawer` : nouvelle prop facultative `currentCustomer` (`{ id? , firstName, lastName, phone, email, address }`), fournie par `SAVForm` et `SAVWizardDialog` ; transmise à `NewSAVFromProductDialog`.
+- `NewSAVFromProductDialog` : mode `current` ajouté ; création du client via `useCustomers.createCustomer` si pas d'`id` ; liste déroulante remplacée par un champ de recherche (Command/Popover) sur `useAllCustomers`, filtre nom/prénom/téléphone normalisé, tri alphabétique local (`localeCompare('fr')`).
+- `useSAVCases.updateCaseStatus` : mise à jour optimiste du cache `['sav-cases', shopId]` avec retour arrière ; statut précédent, `closure_history` et `shop_id` lus dans le cache ; statut final lu via les statuts du magasin déjà chargés ; nom de l'utilisateur pris dans le profil déjà chargé ; seul l'`update sav_cases` est attendu ; `sav_status_history`, journal d'audit et synchro `order_items` lancés ensuite en parallèle sans attente ; suppression du `refetch()` complet (le temps réel et la relecture périodique restent).
+- Test ajouté pour la règle de recherche/tri des clients.
+- Aucune modification de la base.
