@@ -1,0 +1,1 @@
+REVOKE EXECUTE ON FUNCTION public.execute_custom_widget_query(text, uuid, text, text, text, text) FROM PUBLIC, anon, authenticated;
