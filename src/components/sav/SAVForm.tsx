@@ -818,6 +818,9 @@ export function SAVForm({ onSuccess, initialDeviceData, initialControllerTest, i
             sku={deviceInfo.sku}
             brand={deviceInfo.brand}
             model={deviceInfo.model}
+            currentCustomer={selectedCustomer
+              ? { id: selectedCustomer.id, firstName: selectedCustomer.first_name, lastName: selectedCustomer.last_name, phone: selectedCustomer.phone, email: selectedCustomer.email }
+              : customerInfo}
           />
 
           {/* Couleur du produit */}

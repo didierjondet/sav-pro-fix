@@ -3,7 +3,7 @@ import { AlertCircle, History, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useProductHistory } from '@/hooks/useProductHistory';
 import { ProductHistoryDrawer } from './ProductHistoryDrawer';
-import { NewSAVFromProductDialog } from './NewSAVFromProductDialog';
+import { NewSAVFromProductDialog, type CurrentFormCustomer } from './NewSAVFromProductDialog';
 
 interface Props {
   shopId?: string | null;
@@ -12,13 +12,15 @@ interface Props {
   brand?: string | null;
   model?: string | null;
   excludeSavId?: string | null;
+  /** Client déjà choisi ou saisi dans la fiche de création en cours */
+  currentCustomer?: CurrentFormCustomer | null;
 }
 
 /**
  * Bandeau non-bloquant qui alerte le technicien quand un produit
  * (identifié par IMEI ou SKU/modèle) est déjà passé en SAV dans la boutique.
  */
-export function ProductHistoryBanner({ shopId, imei, sku, brand, model, excludeSavId }: Props) {
+export function ProductHistoryBanner({ shopId, imei, sku, brand, model, excludeSavId, currentCustomer }: Props) {
   const [open, setOpen] = useState(false);
   const [newSavOpen, setNewSavOpen] = useState(false);
   const { trackedProduct, previousCases, suggestions, detection } = useProductHistory({
@@ -83,10 +85,12 @@ export function ProductHistoryBanner({ shopId, imei, sku, brand, model, excludeS
         product={trackedProduct}
         cases={cases}
         title={isExact ? 'Historique du produit' : 'Dossiers similaires'}
+        currentCustomer={currentCustomer}
       />
       <NewSAVFromProductDialog
         sourceCase={cases[0] || null}
         trackedProductId={trackedProduct?.id || null}
+        currentCustomer={currentCustomer}
         open={newSavOpen}
         onOpenChange={setNewSavOpen}
       />

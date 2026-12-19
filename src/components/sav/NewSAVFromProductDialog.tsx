@@ -1,31 +1,45 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
-import { Plus, Loader2 } from 'lucide-react';
+import { Plus, Loader2, Search, Check } from 'lucide-react';
 import { useSAVCases } from '@/hooks/useSAVCases';
 import { useShopSAVTypes } from '@/hooks/useShopSAVTypes';
 import { useShopSAVStatuses } from '@/hooks/useShopSAVStatuses';
 import { useAllCustomers } from '@/hooks/useAllCustomers';
+import { useCustomers } from '@/hooks/useCustomers';
+import { searchCustomers } from '@/lib/customerSearch';
 import { useShop } from '@/hooks/useShop';
 import { useToast } from '@/hooks/use-toast';
 import type { PreviousSAVCase } from '@/hooks/useProductHistory';
 
+/** Client déjà choisi ou saisi dans la fiche de création en cours. */
+export interface CurrentFormCustomer {
+  id?: string | null;
+  firstName?: string;
+  lastName?: string;
+  phone?: string;
+  email?: string;
+  address?: string;
+}
+
 interface Props {
   sourceCase: PreviousSAVCase | null;
   trackedProductId?: string | null;
+  currentCustomer?: CurrentFormCustomer | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
 
-type ClientMode = 'same' | 'other' | 'none';
+type ClientMode = 'current' | 'same' | 'other' | 'none';
 
-export function NewSAVFromProductDialog({ sourceCase, trackedProductId, open, onOpenChange }: Props) {
+export function NewSAVFromProductDialog({ sourceCase, trackedProductId, currentCustomer, open, onOpenChange }: Props) {
   const navigate = useNavigate();
   const { toast } = useToast();
   const { shop } = useShop();
@@ -33,30 +47,48 @@ export function NewSAVFromProductDialog({ sourceCase, trackedProductId, open, on
   const { getAllStatuses } = useShopSAVStatuses();
   const { createCase } = useSAVCases();
   const { customers } = useAllCustomers();
+  const { createCustomer } = useCustomers();
 
   const types = getAllTypes();
   const statuses = getAllStatuses();
 
   const [savType, setSavType] = useState<string>(sourceCase?.sav_type || types[0]?.value || 'internal');
   const sourceCustomerId = (sourceCase as any)?.customer_id || null;
-  const initialClientMode: ClientMode = sourceCase?.customer ? 'same' : 'none';
-  const [clientMode, setClientMode] = useState<ClientMode>(initialClientMode);
+  const currentName = `${currentCustomer?.firstName || ''} ${currentCustomer?.lastName || ''}`.trim();
+  const hasCurrentCustomer = !!currentCustomer && (
+    !!currentCustomer.id || (!!currentCustomer.firstName?.trim() && !!currentCustomer.lastName?.trim())
+  );
+  const defaultClientMode = (): ClientMode =>
+    hasCurrentCustomer ? 'current' : sourceCase?.customer ? 'same' : 'none';
+  const [clientMode, setClientMode] = useState<ClientMode>(defaultClientMode);
   const [otherCustomerId, setOtherCustomerId] = useState<string>('');
+  const [customerQuery, setCustomerQuery] = useState('');
   const [problem, setProblem] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   const typeInfo = useMemo(() => getTypeInfo(savType), [savType, getTypeInfo]);
 
-  // Reset when source changes / opened
-  const handleOpenChange = (v: boolean) => {
-    if (v && sourceCase) {
-      setSavType(sourceCase.sav_type || types[0]?.value || 'internal');
-      setClientMode(sourceCase.customer ? 'same' : 'none');
-      setOtherCustomerId('');
-      setProblem('');
-    }
-    onOpenChange(v);
-  };
+  const matchingCustomers = useMemo(
+    () => searchCustomers(customers, customerQuery),
+    [customers, customerQuery]
+  );
+  const otherCustomer = useMemo(
+    () => customers.find((c) => c.id === otherCustomerId) || null,
+    [customers, otherCustomerId]
+  );
+
+  // À chaque ouverture : repartir du dossier source et du client de la fiche en cours
+  useEffect(() => {
+    if (!open || !sourceCase) return;
+    setSavType(sourceCase.sav_type || types[0]?.value || 'internal');
+    setClientMode(defaultClientMode());
+    setOtherCustomerId('');
+    setCustomerQuery('');
+    setProblem('');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, sourceCase?.id]);
+
+  const handleOpenChange = (v: boolean) => onOpenChange(v);
 
   const handleSubmit = async () => {
     if (!sourceCase || !shop?.id) return;
@@ -67,7 +99,32 @@ export function NewSAVFromProductDialog({ sourceCase, trackedProductId, open, on
 
     let customerId: string | null = null;
     if (typeInfo.show_customer_info) {
-      if (clientMode === 'same') customerId = sourceCustomerId;
+      if (clientMode === 'current') {
+        if (currentCustomer?.id) {
+          customerId = currentCustomer.id;
+        } else {
+          if (!currentCustomer?.phone?.trim() && !currentCustomer?.email?.trim()) {
+            toast({ title: 'Client incomplet', description: 'Renseignez un téléphone ou un e-mail dans la fiche client, ou choisissez un autre client.', variant: 'destructive' });
+            return;
+          }
+          setSubmitting(true);
+          const { data: created, error: customerError } = await createCustomer({
+            first_name: currentCustomer?.firstName?.trim() || '',
+            last_name: currentCustomer?.lastName?.trim() || '',
+            email: currentCustomer?.email || '',
+            phone: currentCustomer?.phone || '',
+            address: currentCustomer?.address || '',
+            shop_id: shop.id,
+          } as any);
+          if (customerError || !created) {
+            setSubmitting(false);
+            toast({ title: 'Client non enregistré', description: customerError?.message || 'Impossible de créer le client.', variant: 'destructive' });
+            return;
+          }
+          customerId = created.id;
+        }
+      }
+      else if (clientMode === 'same') customerId = sourceCustomerId;
       else if (clientMode === 'other') customerId = otherCustomerId || null;
       if (clientMode !== 'none' && !customerId) {
         toast({ title: 'Client requis', description: 'Sélectionnez un client ou choisissez "Sans client".', variant: 'destructive' });
@@ -154,11 +211,19 @@ export function NewSAVFromProductDialog({ sourceCase, trackedProductId, open, on
             <div className="space-y-2">
               <Label>Client</Label>
               <RadioGroup value={clientMode} onValueChange={(v) => setClientMode(v as ClientMode)} className="space-y-1">
+                {hasCurrentCustomer && (
+                  <div className="flex items-center gap-2">
+                    <RadioGroupItem value="current" id="cm-current" />
+                    <Label htmlFor="cm-current" className="font-normal cursor-pointer">
+                      Client de la fiche en cours {currentName && <span className="text-muted-foreground">— {currentName}</span>}
+                    </Label>
+                  </div>
+                )}
                 {sourceCustomerId && (
                   <div className="flex items-center gap-2">
                     <RadioGroupItem value="same" id="cm-same" />
                     <Label htmlFor="cm-same" className="font-normal cursor-pointer">
-                      Même client {customerFullName && <span className="text-muted-foreground">— {customerFullName}</span>}
+                      {hasCurrentCustomer ? "Client de l'ancien dossier" : 'Même client'} {customerFullName && <span className="text-muted-foreground">— {customerFullName}</span>}
                     </Label>
                   </div>
                 )}
@@ -173,16 +238,52 @@ export function NewSAVFromProductDialog({ sourceCase, trackedProductId, open, on
               </RadioGroup>
 
               {clientMode === 'other' && (
-                <Select value={otherCustomerId} onValueChange={setOtherCustomerId}>
-                  <SelectTrigger><SelectValue placeholder="Sélectionner un client…" /></SelectTrigger>
-                  <SelectContent className="max-h-72">
-                    {customers.map((c) => (
-                      <SelectItem key={c.id} value={c.id}>
-                        {c.first_name} {c.last_name}{c.phone ? ` · ${c.phone}` : ''}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <div className="space-y-2">
+                  <div className="relative">
+                    <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+                    <Input
+                      value={customerQuery}
+                      onChange={(e) => setCustomerQuery(e.target.value)}
+                      placeholder="Rechercher par nom ou téléphone…"
+                      className="pl-8"
+                      autoFocus
+                      aria-label="Rechercher un client"
+                    />
+                  </div>
+                  {otherCustomer && (
+                    <p className="text-xs">
+                      Client choisi&nbsp;: <span className="font-medium">{otherCustomer.last_name} {otherCustomer.first_name}</span>
+                      {otherCustomer.phone ? ` · ${otherCustomer.phone}` : ''}
+                    </p>
+                  )}
+                  <div className="max-h-56 overflow-y-auto rounded-md border divide-y" role="listbox" aria-label="Clients">
+                    {matchingCustomers.length === 0 ? (
+                      <p className="p-3 text-sm text-muted-foreground">Aucun client trouvé.</p>
+                    ) : (
+                      matchingCustomers.slice(0, 50).map((c) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          role="option"
+                          aria-selected={c.id === otherCustomerId}
+                          onClick={() => setOtherCustomerId(c.id)}
+                          className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-muted/50 ${c.id === otherCustomerId ? 'bg-muted' : ''}`}
+                        >
+                          <span className="truncate">
+                            <span className="font-medium">{c.last_name}</span> {c.first_name}
+                            {c.phone && <span className="text-muted-foreground"> · {c.phone}</span>}
+                          </span>
+                          {c.id === otherCustomerId && <Check className="h-4 w-4 shrink-0 text-primary" />}
+                        </button>
+                      ))
+                    )}
+                  </div>
+                  {matchingCustomers.length > 50 && (
+                    <p className="text-[11px] text-muted-foreground">
+                      {matchingCustomers.length} clients — précisez la recherche pour affiner.
+                    </p>
+                  )}
+                </div>
               )}
             </div>
           )}

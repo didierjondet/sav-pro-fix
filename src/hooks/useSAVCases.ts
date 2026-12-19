@@ -143,62 +143,18 @@ export function useSAVCases() {
     }
   };
 
-  const updateCaseStatus = async (caseId: string, status: string, notes?: string) => {
-    try {
-      // Si le statut est "cancelled", supprimer définitivement le SAV
-      if (status === 'cancelled') {
-        await deleteCase(caseId);
-        return;
-      }
-
-      // Récupérer le SAV actuel (shop_id + closure_history + statut actuel)
-      const { data: currentCase } = await supabase
-        .from('sav_cases')
-        .select('shop_id, closure_history, status')
-        .eq('id', caseId)
-        .single();
-
-      if (!currentCase) throw new Error('Dossier SAV introuvable');
-
-      // Vérifier si le nouveau statut est un statut final avec le bon shop_id
-      const { data: statusData } = await supabase
-        .from('shop_sav_statuses')
-        .select('is_final_status, status_label')
-        .eq('status_key', status)
-        .eq('shop_id', currentCase.shop_id)
-        .maybeSingle();
-
-      const updatePayload: any = { status, repair_notes: notes };
-
-      // Si statut final, ajouter une entrée à closure_history
-      if (statusData?.is_final_status) {
-        // Récupérer le profil de l'utilisateur courant
-        const { data: currentProfile } = await supabase
-          .from('profiles')
-          .select('first_name, last_name')
-          .eq('user_id', user!.id)
-          .single();
-
-        const existingHistory = (currentCase.closure_history as any[] || []);
-        const newEntry = {
-          closed_at: new Date().toISOString(),
-          status,
-          status_label: statusData.status_label || status,
-          closed_by_user_id: user!.id,
-          closed_by_name: `${currentProfile?.first_name || ''} ${currentProfile?.last_name || ''}`.trim() || 'Utilisateur inconnu',
-        };
-
-        updatePayload.closure_history = [...existingHistory, newEntry];
-      }
-
-      const { error } = await supabase
-        .from('sav_cases')
-        .update(updatePayload)
-        .eq('id', caseId);
-
-      if (error) throw error;
-
-      // Synchronisation avec la page Commandes (onglet Réception)
+  /**
+   * Suites d'un changement de statut qui ne doivent pas faire attendre l'écran :
+   * synchronisation des commandes, historique et journal. Lancées en arrière-plan.
+   */
+  const runStatusSideEffects = async (
+    caseId: string,
+    currentCase: { shop_id: string | null; status: string | null },
+    status: string,
+    notes: string | undefined,
+    userName: string,
+  ) => {
+    const syncOrders = async () => {
       try {
         const wasOrdered = currentCase.status === 'parts_ordered';
         const isNowOrdered = status === 'parts_ordered';
@@ -253,29 +209,103 @@ export function useSAVCases() {
       } catch (syncErr) {
         console.error('Erreur synchronisation order_items:', syncErr);
       }
+    };
 
-      // Add to status history
-      await supabase
-        .from('sav_status_history')
-        .insert({
-          sav_case_id: caseId,
-          status,
-          notes,
-        });
+    await Promise.allSettled([
+      syncOrders(),
+      supabase.from('sav_status_history').insert({ sav_case_id: caseId, status, notes }),
+      currentCase.shop_id
+        ? logSAVChange(caseId, currentCase.shop_id, 'sav_cases', 'update', 'status', currentCase.status || null, status, userName)
+        : Promise.resolve(),
+    ]);
+  };
 
-      // Audit log
-      if (currentCase.shop_id) {
-        const userName = await getCurrentUserName();
-        await logSAVChange(caseId, currentCase.shop_id, 'sav_cases', 'update', 'status', currentCase.status || null, status, userName);
+  const updateCaseStatus = async (caseId: string, status: string, notes?: string) => {
+    // Si le statut est "cancelled", supprimer définitivement le SAV
+    if (status === 'cancelled') {
+      await deleteCase(caseId);
+      return;
+    }
+
+    const listKey = ['sav-cases', shopId];
+    let previousList: SAVCase[] | undefined;
+
+    try {
+      // Dossier actuel : la liste déjà affichée suffit, sinon une lecture
+      const cached = queryClient.getQueryData<SAVCase[]>(listKey)?.find((c) => c.id === caseId);
+      let currentCase: { shop_id: string | null; closure_history: any; status: string | null } | null = cached
+        ? { shop_id: cached.shop_id, closure_history: cached.closure_history, status: cached.status }
+        : null;
+      if (!currentCase) {
+        const { data } = await supabase
+          .from('sav_cases')
+          .select('shop_id, closure_history, status')
+          .eq('id', caseId)
+          .single();
+        currentCase = data as any;
       }
+      if (!currentCase) throw new Error('Dossier SAV introuvable');
+
+      // Statut final ? Les statuts du magasin sont déjà chargés dans l'application
+      const cachedStatuses = queryClient.getQueryData<any[]>(['shop-sav-statuses', user?.id]);
+      let statusData: { is_final_status?: boolean; status_label?: string } | null =
+        cachedStatuses?.find((st) => st.status_key === status && (!currentCase!.shop_id || st.shop_id === currentCase!.shop_id)) || null;
+      if (!statusData) {
+        const { data } = await supabase
+          .from('shop_sav_statuses')
+          .select('is_final_status, status_label')
+          .eq('status_key', status)
+          .eq('shop_id', currentCase.shop_id)
+          .maybeSingle();
+        statusData = data;
+      }
+
+      const updatePayload: any = { status, repair_notes: notes };
+      let userName: string | null = null;
+
+      // Si statut final, ajouter une entrée à closure_history
+      if (statusData?.is_final_status) {
+        userName = await getCurrentUserName();
+        const existingHistory = (currentCase.closure_history as any[] || []);
+        updatePayload.closure_history = [...existingHistory, {
+          closed_at: new Date().toISOString(),
+          status,
+          status_label: statusData.status_label || status,
+          closed_by_user_id: user!.id,
+          closed_by_name: userName === 'Inconnu' ? 'Utilisateur inconnu' : userName,
+        }];
+      }
+
+      // Affichage immédiat : la carte change de statut sans attendre le serveur
+      await queryClient.cancelQueries({ queryKey: listKey });
+      previousList = queryClient.getQueryData<SAVCase[]>(listKey);
+      if (previousList) {
+        queryClient.setQueryData<SAVCase[]>(listKey, previousList.map((c) =>
+          c.id === caseId
+            ? { ...c, status, ...(updatePayload.closure_history ? { closure_history: updatePayload.closure_history } : {}) }
+            : c
+        ));
+      }
+
+      const { error } = await supabase
+        .from('sav_cases')
+        .update(updatePayload)
+        .eq('id', caseId);
+
+      if (error) throw error;
 
       toast({
         title: "Succès",
         description: "Statut mis à jour avec succès",
       });
 
-      refetch();
-      
+      // Le reste se fait en arrière-plan, sans bloquer l'écran
+      const before = { shop_id: currentCase.shop_id, status: currentCase.status };
+      void (async () => {
+        const name = userName ?? await getCurrentUserName();
+        await runStatusSideEffects(caseId, before, status, notes, name);
+      })();
+
       // Re-vérifier les limites après changement de statut (cas d'un statut qui libère un SAV actif)
       if (status === 'ready') {
         setTimeout(() => {
@@ -283,9 +313,11 @@ export function useSAVCases() {
         }, 500);
       }
     } catch (error: any) {
+      // Échec : la carte retrouve son ancien statut
+      if (previousList) queryClient.setQueryData(listKey, previousList);
       toast({
-        title: "Erreur",
-        description: error.message,
+        title: "Statut non modifié",
+        description: error?.message || "Le changement de statut n'a pas pu être enregistré. Réessayez.",
         variant: "destructive",
       });
     }

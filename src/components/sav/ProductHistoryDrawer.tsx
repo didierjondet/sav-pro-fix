@@ -9,7 +9,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Smartphone, Calendar, ExternalLink, History, Repeat, AlertTriangle, Plus } from 'lucide-react';
 import type { PreviousSAVCase, TrackedProduct } from '@/hooks/useProductHistory';
 import { computeReturnRate } from '@/lib/productReturnRate';
-import { NewSAVFromProductDialog } from './NewSAVFromProductDialog';
+import { NewSAVFromProductDialog, type CurrentFormCustomer } from './NewSAVFromProductDialog';
 
 interface Props {
   open: boolean;
@@ -17,9 +17,10 @@ interface Props {
   product?: TrackedProduct | null;
   cases: PreviousSAVCase[];
   title?: string;
+  currentCustomer?: CurrentFormCustomer | null;
 }
 
-export function ProductHistoryDrawer({ open, onOpenChange, product, cases, title }: Props) {
+export function ProductHistoryDrawer({ open, onOpenChange, product, cases, title, currentCustomer }: Props) {
   const navigate = useNavigate();
   const [newSavSource, setNewSavSource] = useState<PreviousSAVCase | null>(null);
 
@@ -166,6 +167,7 @@ export function ProductHistoryDrawer({ open, onOpenChange, product, cases, title
       <NewSAVFromProductDialog
         sourceCase={newSavSource}
         trackedProductId={product?.id || null}
+        currentCustomer={currentCustomer}
         open={!!newSavSource}
         onOpenChange={(v) => { if (!v) setNewSavSource(null); }}
       />
