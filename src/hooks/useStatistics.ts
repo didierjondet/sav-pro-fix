@@ -1,8 +1,8 @@
-import { useState, useEffect, useCallback } from 'react';
+
 import { supabase } from '@/integrations/supabase/client';
 import { useShop } from './useShop';
 import { format, subDays, subMonths, startOfDay, endOfDay, startOfMonth } from 'date-fns';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { getClosureDate, isClosedLate, getMaxProcessingDays, filterClosedForLateRate, computeLateRateForPeriod, getRangeForPeriod, LatePeriodKey } from '@/lib/lateRate';
 import { categorizeDevice, normalizeText, type ProductCategory } from '@/lib/deviceCategorization';
 import { computeCaseFinance, computeQuoteRevenue, fetchCountedQuotes, fetchFinanceContext } from '@/lib/savFinance';
@@ -58,6 +58,60 @@ interface StatisticsData {
   loading: boolean;
 }
 
+const EMPTY_STATISTICS: Omit<StatisticsData, 'loading'> = {
+  revenue: 0,
+  expenses: 0,
+  profit: 0,
+  savStats: { total: 0, averageTime: 0, averageProcessingDays: 0, lateRate: 0, lateCount: 0, closedInPeriodCount: 0 },
+  partsStats: { totalUsed: 0, averageCost: 0 },
+  takeoverStats: { amount: 0, count: 0 },
+  revenueChart: [],
+  savCountChart: [],
+  completedSavChart: [],
+  lateRateChart: [],
+  profitabilityChart: [],
+  topParts: [],
+  topDevices: [],
+  savStatusDistribution: [],
+  revenueByProductCategory: []
+};
+
+// Reclassement IA des SAV rangés en « Autres » : lancé en arrière-plan, une
+// seule fois par appareil, pour ne jamais retarder l'affichage des chiffres.
+const aiKeysInFlight = new Set<string>();
+type AiCandidate = { id: string; brand: string; model: string; problem_description: string; revenue: number };
+const classifyInBackground = (items: AiCandidate[], queryClient: QueryClient) => {
+  const pending = items.filter(i => {
+    const k = aiCacheKey(i.brand, i.model, i.problem_description);
+    if (aiKeysInFlight.has(k)) return false;
+    aiKeysInFlight.add(k);
+    return true;
+  });
+  if (pending.length === 0) return;
+  void (async () => {
+    try {
+      const { data: aiData, error: aiErr } = await supabase.functions.invoke('classify-sav-category', {
+        body: {
+          items: pending.map(i => ({ id: i.id, brand: i.brand, model: i.model, problem_description: i.problem_description })),
+        },
+      });
+      if (aiErr) { console.warn('[stats] classify-sav-category error', aiErr); return; }
+      const results = (aiData?.results as Record<string, ProductCategory>) || {};
+      const cache = loadAiCategoryCache();
+      let moved = false;
+      for (const i of pending) {
+        const cat = results[i.id] || 'Autres';
+        cache[aiCacheKey(i.brand, i.model, i.problem_description)] = cat;
+        if (cat !== 'Autres') moved = true;
+      }
+      saveAiCategoryCache(cache);
+      if (moved) queryClient.invalidateQueries({ queryKey: ['statistics'] });
+    } catch (e) {
+      console.warn('[stats] fallback IA catégorisation ignoré:', e);
+    }
+  })();
+};
+
 interface StatisticsFilters {
   savStatuses?: string[] | null;
   savTypes?: string[] | null;
@@ -68,24 +122,8 @@ export function useStatistics(
   filters?: StatisticsFilters
 ): StatisticsData {
   const { shop } = useShop();
-  const [data, setData] = useState<Omit<StatisticsData, 'loading'>>({
-    revenue: 0,
-    expenses: 0,
-    profit: 0,
-    savStats: { total: 0, averageTime: 0, averageProcessingDays: 0, lateRate: 0, lateCount: 0, closedInPeriodCount: 0 },
-    partsStats: { totalUsed: 0, averageCost: 0 },
-    takeoverStats: { amount: 0, count: 0 },
-    revenueChart: [],
-    savCountChart: [],
-    completedSavChart: [],
-    lateRateChart: [],
-    profitabilityChart: [],
-    topParts: [],
-    topDevices: [],
-    savStatusDistribution: [],
-    revenueByProductCategory: []
-  });
-  const [loading, setLoading] = useState(true);
+  const queryClient = useQueryClient();
+
 
   // Bornes temporelles unifiées avec le graphique d'évolution des retards
   // pour garantir l'identité de fenêtre entre KPI et chart.
@@ -130,25 +168,28 @@ export function useStatistics(
     };
   };
 
-  useEffect(() => {
-    if (!shop?.id) return;
-
-    const fetchStatistics = async () => {
-      // On garde l'affichage précédent pendant le recalcul (pas de remise à zéro
-      // qui provoquait un écran vide entre deux périodes).
-      setLoading(true);
-      try {
+    const fetchStatistics = async (): Promise<Omit<StatisticsData, 'loading'>> => {
+      {
 
       const { start, end } = getDateRange();
 
-      // Types SAV (actifs ET archivés : l'historique reste compté)
-      const { data: shopSavTypes, error: typesError } = await supabase
-        .from('shop_sav_types')
-        .select('type_key, max_processing_days, exclude_from_stats, exclude_purchase_costs, exclude_sales_revenue')
-        .eq('shop_id', shop.id);
-
-      if (typesError) throw typesError;
-      const financeCtx = await fetchFinanceContext(shop.id);
+      // Réglages du magasin lus en une seule fois (types actifs ET archivés, statuts, TVA)
+      const [typesRes, financeCtx, statusesRes] = await Promise.all([
+        supabase
+          .from('shop_sav_types')
+          .select('type_key, max_processing_days, exclude_from_stats, exclude_purchase_costs, exclude_sales_revenue')
+          .eq('shop_id', shop.id),
+        fetchFinanceContext(shop.id),
+        supabase
+          .from('shop_sav_statuses')
+          .select('status_key, pause_timer, is_final_status, include_in_metrics')
+          .eq('shop_id', shop.id)
+          .eq('is_active', true),
+      ]);
+      if (typesRes.error) throw typesRes.error;
+      if (statusesRes.error) throw statusesRes.error;
+      const shopSavTypes = typesRes.data;
+      const shopSavStatuses = statusesRes.data;
 
       // Calculer les listes de types exclus (séparément pour coûts et revenus)
       const excludeFromPurchaseCosts = (shopSavTypes || [])
@@ -164,15 +205,6 @@ export function useStatistics(
         .filter(t => t.exclude_from_stats || (t.exclude_purchase_costs && t.exclude_sales_revenue))
         .map(t => t.type_key);
 
-      // Récupérer les statuts SAV avec pause_timer + is_final_status
-      const { data: shopSavStatuses, error: statusesError } = await supabase
-        .from('shop_sav_statuses')
-        .select('status_key, pause_timer, is_final_status, include_in_metrics')
-        .eq('shop_id', shop.id)
-        .eq('is_active', true);
-
-      if (statusesError) throw statusesError;
-
       // Statuts à inclure dans les métriques (CA, marge, dépenses)
       const metricsStatusKeysRaw = (shopSavStatuses || [])
         .filter(s => s.include_in_metrics)
@@ -180,19 +212,6 @@ export function useStatistics(
       const metricsStatusKeys = metricsStatusKeysRaw.length > 0
         ? metricsStatusKeysRaw
         : ['ready', 'pret_et_cloture'];
-
-      // Récupérer les SAV de la période (par created_at)
-      const { data: savCasesRaw, error: savError } = await supabase
-        .from('sav_cases')
-        .select(`
-          *,
-          sav_parts(quantity, unit_price, purchase_price, custom_part_name, part:parts(name, selling_price, purchase_price))
-        `)
-        .eq('shop_id', shop.id)
-        .gte('created_at', start.toISOString())
-        .lte('created_at', end.toISOString());
-
-      if (savError) throw savError;
 
       // Récupérer les SAV CLÔTURÉS dont la date de clôture tombe dans la période
       // (peuvent avoir été créés bien avant). Buffer large sur created_at.
@@ -205,15 +224,35 @@ export function useStatistics(
         ? finalStatusKeys
         : ['ready', 'pret_et_cloture', 'cancelled', 'delivered'];
 
-      const { data: closedSavRaw, error: closedSavError } = await supabase
-        .from('sav_cases')
-        .select('id, case_number, sav_type, status, created_at, updated_at, closure_history')
-        .eq('shop_id', shop.id)
-        .in('status', effectiveFinalStatuses)
-        .gte('updated_at', closedFetchStart.toISOString())
-        .lte('updated_at', end.toISOString());
-
-      if (closedSavError) throw closedSavError;
+      // Les trois lectures de la période partent ensemble ; seules les colonnes
+      // utiles aux calculs sont demandées.
+      const [savRes, closedRes, countedQuotes] = await Promise.all([
+        supabase
+          .from('sav_cases')
+          .select(`
+            id, status, sav_type, created_at, updated_at, device_brand, device_model,
+            problem_description, total_time_minutes, taken_over, partial_takeover, takeover_amount,
+            sav_parts(quantity, unit_price, purchase_price, custom_part_name, part:parts(name, selling_price, purchase_price))
+          `)
+          .eq('shop_id', shop.id)
+          .gte('created_at', start.toISOString())
+          .lte('created_at', end.toISOString()),
+        supabase
+          .from('sav_cases')
+          .select('id, case_number, sav_type, status, created_at, updated_at, closure_history')
+          .eq('shop_id', shop.id)
+          .in('status', effectiveFinalStatuses)
+          .gte('updated_at', closedFetchStart.toISOString())
+          .lte('updated_at', end.toISOString()),
+        fetchCountedQuotes(shop.id, start, end).catch((e) => {
+          console.warn('[stats] devis ignorés:', e);
+          return [] as any[];
+        }),
+      ]);
+      if (savRes.error) throw savRes.error;
+      if (closedRes.error) throw closedRes.error;
+      const savCasesRaw = savRes.data;
+      const closedSavRaw = closedRes.data;
 
         // Appliquer les filtres de configuration (statuts / types SAV)
         const savCases = (savCasesRaw || []).filter((savCase: any) => {
@@ -500,79 +539,35 @@ export function useStatistics(
         // ===== Fallback IA sur les cas rangés en "Autres" =====
         // Objectif : reclasser les SAV mal saisis (typo marque, marque/modèle
         // inversés, n° tel dans la marque…) grâce à la description de la panne.
-        try {
+        {
           const cache = loadAiCategoryCache();
-          const toAsk: typeof othersCandidates = [];
-          const preResolved: Array<{ item: typeof othersCandidates[number]; category: ProductCategory }> = [];
+          const toAsk: AiCandidate[] = [];
           for (const item of othersCandidates) {
-            const key = aiCacheKey(item.brand, item.model, item.problem_description);
-            const cached = cache[key];
+            const cached = cache[aiCacheKey(item.brand, item.model, item.problem_description)];
             if (cached && cached !== 'Autres') {
-              preResolved.push({ item, category: cached });
+              if (productCategoryData['Autres']) {
+                productCategoryData['Autres'].revenue -= item.revenue;
+                productCategoryData['Autres'].count -= 1;
+                if (productCategoryData['Autres'].count <= 0) delete productCategoryData['Autres'];
+              }
+              if (!productCategoryData[cached]) productCategoryData[cached] = { revenue: 0, count: 0 };
+              productCategoryData[cached].revenue += item.revenue;
+              productCategoryData[cached].count += 1;
             } else if (!cached && (item.brand || item.model || item.problem_description)) {
               toAsk.push(item);
             }
           }
-
-          let aiResults: Record<string, ProductCategory> = {};
-          if (toAsk.length > 0) {
-            const { data: aiData, error: aiErr } = await supabase.functions.invoke('classify-sav-category', {
-              body: {
-                items: toAsk.map(i => ({
-                  id: i.id,
-                  brand: i.brand,
-                  model: i.model,
-                  problem_description: i.problem_description,
-                })),
-              },
-            });
-            if (aiErr) console.warn('[stats] classify-sav-category error', aiErr);
-            aiResults = (aiData?.results as Record<string, ProductCategory>) || {};
-          }
-
-          // Appliquer les reclassements (cache + IA) en repartant du bucket "Autres".
-          const reclassify = (item: typeof othersCandidates[number], category: ProductCategory) => {
-            if (category === 'Autres') return;
-            if (productCategoryData['Autres']) {
-              productCategoryData['Autres'].revenue -= item.revenue;
-              productCategoryData['Autres'].count -= 1;
-              if (productCategoryData['Autres'].count <= 0) delete productCategoryData['Autres'];
-            }
-            if (!productCategoryData[category]) productCategoryData[category] = { revenue: 0, count: 0 };
-            productCategoryData[category].revenue += item.revenue;
-            productCategoryData[category].count += 1;
-            const key = aiCacheKey(item.brand, item.model, item.problem_description);
-            cache[key] = category;
-            console.debug('[stats] reclass IA', item.brand, '/', item.model, '->', category);
-          };
-          for (const { item, category } of preResolved) reclassify(item, category);
-          for (const item of toAsk) {
-            const cat = aiResults[item.id];
-            if (cat) reclassify(item, cat);
-            else {
-              // Mémoriser un "Autres" confirmé pour ne pas rappeler l'IA.
-              const key = aiCacheKey(item.brand, item.model, item.problem_description);
-              cache[key] = 'Autres';
-            }
-          }
-          saveAiCategoryCache(cache);
-        } catch (e) {
-          console.warn('[stats] fallback IA catégorisation ignoré:', e);
+          // Non bloquant : les chiffres s'affichent, le reclassement suit.
+          classifyInBackground(toAsk, queryClient);
         }
-
-
 
         // Devis acceptés non transformés en SAV (même période)
-        try {
-          const quotes = await fetchCountedQuotes(shop.id, start, end);
-          quotes.forEach((q: any) => {
-            totalRevenue += computeQuoteRevenue(q, financeCtx.billing).revenueHT;
-          });
-        } catch (e) {
-          console.warn('[stats] devis ignorés:', e);
-        }
+        countedQuotes.forEach((q: any) => {
+          totalRevenue += computeQuoteRevenue(q, financeCtx.billing).revenueHT;
+        });
 
-        setData({
+        return {
+
           revenue: totalRevenue,
           expenses: totalExpenses,
           profit: totalRevenue - totalExpenses,
@@ -614,50 +609,22 @@ export function useStatistics(
               color: categoryColors[category] || categoryColors['Autres']
             }))
             .sort((a, b) => b.revenue - a.revenue)
-        });
-
-      } catch (error) {
-        console.error('Erreur lors du chargement des statistiques:', error);
-      } finally {
-        setLoading(false);
+        };
       }
     };
 
-    fetchStatistics();
-  }, [shop?.id, period, filters?.savStatuses?.join(','), filters?.savTypes?.join(',')]);
+  // Un seul calcul partagé par tous les widgets qui affichent la même période
+  // et les mêmes filtres ; le rafraîchissement en direct passe par la clé
+  // « statistics » (src/lib/realtimeSyncMap.ts).
+  const statusesKey = filters?.savStatuses?.join(',') ?? '';
+  const typesKey = filters?.savTypes?.join(',') ?? '';
+  const { data, isPending } = useQuery({
+    queryKey: ['statistics', shop?.id, period, statusesKey, typesKey],
+    queryFn: fetchStatistics,
+    enabled: !!shop?.id,
+    staleTime: 60 * 1000,
+  });
 
-  // Abonnement temps réel pour rafraîchir automatiquement les statistiques
-  const queryClient = useQueryClient();
-  
-  useEffect(() => {
-    if (!shop?.id) return;
-    
-    const channel = supabase
-      .channel(`statistics-refresh-${shop.id}`)
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'sav_cases', filter: `shop_id=eq.${shop.id}` },
-        () => {
-          console.log('🔄 SAV changed, refreshing statistics...');
-          // Invalider les queries liées aux statistiques
-          queryClient.invalidateQueries({ queryKey: ['statistics'] });
-          queryClient.invalidateQueries({ queryKey: ['monthly-statistics'] });
-        }
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'sav_parts' },
-        () => {
-          console.log('🔄 SAV parts changed, refreshing statistics...');
-          queryClient.invalidateQueries({ queryKey: ['statistics'] });
-        }
-      )
-      .subscribe();
-      
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [shop?.id, queryClient]);
+  return { ...(data ?? EMPTY_STATISTICS), loading: isPending };
 
-  return { ...data, loading };
 }

@@ -38,7 +38,8 @@ export function useOnboardingProgress() {
     refetchOnWindowFocus: true,
     refetchOnMount: true,
     // Catch-all for writes made outside react-query mutations (direct supabase calls).
-    refetchInterval: 8_000,
+    refetchInterval: 60_000,
+    refetchIntervalInBackground: false,
     queryFn: async () => {
       if (!shopId) return null;
       const [savTypes, customStatuses, parts, savCases, workingHours, members, suppliersRes] = await Promise.all([
