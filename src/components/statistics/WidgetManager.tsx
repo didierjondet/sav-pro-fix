@@ -29,7 +29,7 @@ export function WidgetManager({ onClose }: WidgetManagerProps) {
     !m.isCustom && [
       'finance-kpis',
       'storage-usage',
-      'annual-stats'
+      'monthly-comparison'
     ].includes(m.id)
   );
 
@@ -46,7 +46,7 @@ export function WidgetManager({ onClose }: WidgetManagerProps) {
     ![
       'finance-kpis',
       'storage-usage',
-      'annual-stats',
+      'monthly-comparison',
       'financial-overview',
       'performance-trends',
       'parts-usage-heatmap'

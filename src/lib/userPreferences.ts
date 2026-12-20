@@ -28,6 +28,8 @@ export interface UserPreferences {
   simplifiedViewRoleApplied: Record<string, boolean>;
   /** Modules standard seulement ; les widgets personnalisés restent dans custom_widgets. Vide = défauts. */
   statisticsModules: StatisticModulePref[];
+  /** Remplacement des statistiques annuelles appliqué une fois au compte. */
+  statisticsMonthlyComparisonApplied: boolean;
   dashboardLayoutUnlocked: boolean;
   savListFilters: SavListFiltersPref | null;
   savViewMode: 'standard' | 'compact' | null;
@@ -42,6 +44,7 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   simplifiedView: false,
   simplifiedViewRoleApplied: {},
   statisticsModules: [],
+  statisticsMonthlyComparisonApplied: false,
   dashboardLayoutUnlocked: false,
   savListFilters: null,
   savViewMode: null,

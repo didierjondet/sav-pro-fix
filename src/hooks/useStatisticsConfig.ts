@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useShop } from './useShop';
 import { useUserPreferences } from './useUserPreferences';
-import { getPreferencesSnapshot } from '@/lib/userPreferences';
+import { applyMonthlyComparisonDefault } from '@/lib/monthlyComparisonDefaults';
 
 export interface StatisticModule {
   id: string;
@@ -25,7 +25,7 @@ const DEFAULT_MODULES: StatisticModule[] = [
   // Modules du tableau de bord SAV (/dashboard)
   { id: 'finance-kpis', name: 'Indicateurs financiers (mois)', description: 'CA, coûts, marge, prises en charge', enabled: true, order: 1 },
   { id: 'storage-usage', name: 'Espace de stockage', description: 'Utilisation du stockage', enabled: false, order: 2 },
-  { id: 'annual-stats', name: 'Statistiques annuelles', description: 'Évolution mensuelle (année)', enabled: false, order: 4 },
+  { id: 'monthly-comparison', name: 'Comparaison mensuelle', description: 'Comparatif mois par mois', enabled: true, order: 4 },
 
   // Widgets avancés combinés - Page Statistiques
   { id: 'financial-overview', name: 'Vue d\'ensemble financière', description: 'Graphique combiné des finances avec KPIs', enabled: true, order: 5 },
@@ -46,7 +46,6 @@ const DEFAULT_MODULES: StatisticModule[] = [
   { id: 'top-devices', name: 'Podium téléphones', description: 'Téléphones les plus réparés', enabled: true, order: 18 },
   
   // Widgets de comparaison
-  { id: 'monthly-comparison', name: 'Comparaison mensuelle', description: 'Comparatif mois par mois', enabled: false, order: 19 },
   { id: 'revenue-breakdown', name: 'Répartition du CA', description: 'Analyse détaillée des revenus', enabled: true, order: 20 },
   { id: 'customer-satisfaction', name: 'Satisfaction client', description: 'Indicateurs de satisfaction', enabled: true, order: 21 },
   { id: 'quote-rejections', name: 'Raisons de refus devis', description: 'Analyse des devis refusés', enabled: false, order: 22 },
@@ -60,8 +59,16 @@ export const useStatisticsConfig = () => {
   const [revision, setRevision] = useState(0); // Compteur pour forcer le rechargement
   const { shop } = useShop();
   // Modules standard : préférences du compte (activation + ordre)
-  const { preferences, setPreference } = useUserPreferences();
+  const { preferences, setPreference, setPreferences, isLoaded } = useUserPreferences();
   const savedModulesSignature = JSON.stringify(preferences.statisticsModules);
+
+  useEffect(() => {
+    if (!isLoaded || preferences.statisticsMonthlyComparisonApplied) return;
+    setPreferences({
+      statisticsModules: applyMonthlyComparisonDefault(preferences.statisticsModules),
+      statisticsMonthlyComparisonApplied: true,
+    });
+  }, [isLoaded, preferences.statisticsMonthlyComparisonApplied, savedModulesSignature, setPreferences]);
 
   const loadConfig = async () => {
     try {
@@ -69,7 +76,9 @@ export const useStatisticsConfig = () => {
       let mergedModules = [...DEFAULT_MODULES];
       
       // 2. Préférences du compte (seulement enabled et order)
-      const savedPrefs = getPreferencesSnapshot().statisticsModules;
+      const savedPrefs = preferences.statisticsMonthlyComparisonApplied
+        ? preferences.statisticsModules
+        : applyMonthlyComparisonDefault(preferences.statisticsModules);
       if (savedPrefs.length) {
         try {
           // Merger les préférences avec DEFAULT_MODULES
@@ -134,7 +143,7 @@ export const useStatisticsConfig = () => {
 
   useEffect(() => {
     loadConfig();
-  }, [shop?.id, revision, savedModulesSignature]); // Rechargement quand revision ou préférences changent
+  }, [shop?.id, revision, savedModulesSignature, preferences.statisticsMonthlyComparisonApplied]); // Rechargement quand revision ou préférences changent
 
   const saveConfig = async (newModules: StatisticModule[]) => {
     const standard = newModules.filter(m => !m.isCustom);

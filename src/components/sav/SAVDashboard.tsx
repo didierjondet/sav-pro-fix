@@ -1,14 +1,13 @@
 import { useUserPreferences } from '@/hooks/useUserPreferences';
 import { useState, useMemo, useEffect, ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, HardDrive, Calendar, Info, Medal, Trophy, Award, Lock, LockOpen } from 'lucide-react';
-import { PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as ChartTooltip, ResponsiveContainer, Legend, LineChart, Line } from 'recharts';
+import { Plus, HardDrive, Info, Medal, Trophy, Award, Lock, LockOpen } from 'lucide-react';
+import { PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as ChartTooltip, ResponsiveContainer, Legend } from 'recharts';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { ChartContainer, ChartTooltipContent } from '@/components/ui/chart';
 import { SAVForm } from './SAVForm';
 import { useSAVCases } from '@/hooks/useSAVCases';
@@ -22,8 +21,6 @@ import { calculateSAVDelay } from '@/hooks/useSAVDelay';
 import { useShopSAVTypes } from '@/hooks/useShopSAVTypes';
 import { useShopSAVStatuses } from '@/hooks/useShopSAVStatuses';
 import { useSatisfactionSurveys } from '@/hooks/useSatisfactionSurveys';
-import { format, differenceInHours } from 'date-fns';
-import { fr } from 'date-fns/locale';
 import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, useSensors, DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, sortableKeyboardCoordinates, rectSortingStrategy, arrayMove } from '@dnd-kit/sortable';
 import { DraggableStatisticsWidget } from '@/components/statistics/DraggableStatisticsWidget';
@@ -93,13 +90,13 @@ export function SAVDashboard() {
   const [isWidgetDialogOpen, setIsWidgetDialogOpen] = useState(false);
   const { preferences: userPrefs, setPreference: setUserPreference } = useUserPreferences();
   const isLayoutUnlocked = userPrefs.dashboardLayoutUnlocked;
-  const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
+  const selectedYear = new Date().getFullYear();
   const { cases, loading } = useSAVCases();
   const { shop } = useShop();
   const { costs, loading: costsLoading } = useSAVPartsCosts();
   const { storageGB, loading: storageLoading } = useShopStorageUsage(shop?.id);
   const { data: monthlyData, loading: monthlyLoading } = useMonthlyStatistics(selectedYear);
-  const { data: previousYearMonthlyData } = useMonthlyStatistics(selectedYear - 1);
+  const { data: previousYearMonthlyData, loading: previousYearMonthlyLoading } = useMonthlyStatistics(selectedYear - 1);
   const { getAllTypes, getTypeInfo, types } = useShopSAVTypes();
   const navigate = useNavigate();
 
@@ -323,42 +320,6 @@ export function SAVDashboard() {
     };
   };
 
-  // Calculs pour les statistiques annuelles
-  const yearlyStats = useMemo(() => {
-    if (monthlyLoading) return {
-      totalRevenue: 0,
-      totalCosts: 0,
-      totalProfit: 0,
-      totalSavs: 0,
-      avgMonthlySavs: 0
-    };
-    const totals = monthlyData.reduce((acc, month) => ({
-      totalRevenue: acc.totalRevenue + month.revenue,
-      totalCosts: acc.totalCosts + month.costs,
-      totalProfit: acc.totalProfit + month.profit,
-      totalSavs: acc.totalSavs + month.savCount
-    }), {
-      totalRevenue: 0,
-      totalCosts: 0,
-      totalProfit: 0,
-      totalSavs: 0
-    });
-    return {
-      ...totals,
-      avgMonthlySavs: Math.round(totals.totalSavs / 12)
-    };
-  }, [monthlyData, monthlyLoading]);
-
-  // Générer les années disponibles (5 années passées + année courante + 1 année future)
-  const availableYears = useMemo(() => {
-    const currentYear = new Date().getFullYear();
-    const years = [];
-    for (let i = currentYear - 5; i <= currentYear + 1; i++) {
-      years.push(i);
-    }
-    return years;
-  }, []);
-
   // Calculs pour le stockage
   const storageUsagePercent = useMemo(() => {
     if (storageLoading) return 0;
@@ -556,115 +517,6 @@ export function SAVDashboard() {
         );
       // Widget sav-type-distribution supprimé
       // Widget monthly-profitability supprimé
-      case 'annual-stats':
-        return (
-          <Card className="md:col-span-2">
-            <CardHeader className="flex flex-row items-center justify-between space-y-0">
-              <div>
-                <CardTitle className="text-lg">Statistiques annuelles</CardTitle>
-                <CardDescription>Évolution mensuelle pour l'année sélectionnée</CardDescription>
-              </div>
-              <div className="flex items-center gap-2">
-                <Calendar className="h-4 w-4 text-muted-foreground" />
-                <Select value={selectedYear.toString()} onValueChange={(value) => setSelectedYear(Number(value))}>
-                  <SelectTrigger className="w-24">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {availableYears.map(year => (
-                      <SelectItem key={year} value={year.toString()}>
-                        {year}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div className="grid gap-4 mb-6 md:grid-cols-2 lg:grid-cols-4">
-                <div className="text-center">
-                  <div className="text-2xl font-bold text-green-600">
-                    {monthlyLoading ? '...' : `${yearlyStats.totalRevenue.toFixed(2)} €`}
-                  </div>
-                  <p className="text-sm text-muted-foreground">CA Total {selectedYear}</p>
-                </div>
-                <div className="text-center">
-                  <div className="text-2xl font-bold text-red-600">
-                    {monthlyLoading ? '...' : `${yearlyStats.totalCosts.toFixed(2)} €`}
-                  </div>
-                  <p className="text-sm text-muted-foreground">Coûts Total {selectedYear}</p>
-                </div>
-                <div className="text-center">
-                  <div className={`text-2xl font-bold ${monthlyLoading ? '' : yearlyStats.totalProfit >= 0 ? 'text-green-600' : 'text-red-600'}`}>
-                    {monthlyLoading ? '...' : `${yearlyStats.totalProfit.toFixed(2)} €`}
-                  </div>
-                  <p className="text-sm text-muted-foreground">Marge Total {selectedYear}</p>
-                </div>
-                <div className="text-center">
-                  <div className="text-2xl font-bold text-blue-600">
-                    {monthlyLoading ? '...' : yearlyStats.totalSavs}
-                  </div>
-                  <p className="text-sm text-muted-foreground">SAV Total {selectedYear}</p>
-                </div>
-              </div>
-              
-              <div className="h-80">
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={monthlyData} margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
-                    <CartesianGrid strokeDasharray="3 3" />
-                    <XAxis 
-                      dataKey="month" 
-                      tickFormatter={(value) => String(value)}
-                    />
-                    <YAxis yAxisId="left" />
-                    <YAxis yAxisId="right" orientation="right" />
-                    <ChartTooltip 
-                      content={({ active, payload }) => {
-                        if (active && payload && payload.length > 0) {
-                          const data = payload[0]?.payload;
-                          const monthNum = Number(data?.month);
-                          let monthLabel = '';
-                          if (monthNum && monthNum >= 1 && monthNum <= 12) {
-                            try {
-                              monthLabel = format(new Date(selectedYear, monthNum - 1), 'MMMM yyyy', { locale: fr });
-                            } catch (error) {
-                              monthLabel = '';
-                            }
-                          }
-                          return (
-                            <div className="bg-background border rounded-lg p-3 shadow-md min-w-[180px]">
-                              <p className="font-bold text-sm mb-2 border-b pb-2 capitalize text-foreground">{monthLabel}</p>
-                              <div className="space-y-1.5">
-                                <p className="text-xs flex justify-between gap-3">
-                                  <span className="text-muted-foreground">Nombre de SAV:</span>
-                                  <span className="font-semibold">{data.savCount}</span>
-                                </p>
-                                <p className="text-xs flex justify-between gap-3">
-                                  <span className="text-muted-foreground">Chiffre d'affaires:</span>
-                                  <span className="font-semibold text-green-600">{data.revenue?.toFixed(2)} €</span>
-                                </p>
-                                <p className="text-xs flex justify-between gap-3">
-                                  <span className="text-muted-foreground">Marge:</span>
-                                  <span className="font-semibold text-blue-600">{data.profit?.toFixed(2)} €</span>
-                                </p>
-                              </div>
-                            </div>
-                          );
-                        }
-                        return null;
-                      }}
-                    />
-                    <Legend />
-                    <Bar yAxisId="left" dataKey="revenue" fill="#22c55e" name="Chiffre d'affaires" />
-                    <Bar yAxisId="left" dataKey="costs" fill="#ef4444" name="Coûts" />
-                    <Line yAxisId="right" type="monotone" dataKey="savCount" stroke="#8884d8" strokeWidth={2} name="Nombre de SAV" />
-                  </LineChart>
-                </ResponsiveContainer>
-              </div>
-            </CardContent>
-          </Card>
-        );
-      
       // Widgets statistiques avancés
       case 'financial-overview':
         const financialData = defaultStatistics.profitabilityChart.map(item => ({
@@ -960,11 +812,7 @@ export function SAVDashboard() {
           9: 'Septembre', 10: 'Octobre', 11: 'Novembre', 12: 'Décembre'
         };
         
-        // Prendre les données mensuelles jusqu'au mois actuel
-        const currentMonthIndex = new Date().getMonth(); // 0-11
-        const relevantMonthlyData = monthlyData.slice(0, currentMonthIndex + 1);
-        
-        const monthlyComparisonData = relevantMonthlyData.map((current, index) => {
+        const monthlyComparisonData = monthlyData.map((current, index) => {
           const previous = previousYearMonthlyData[index];
           const growth = previous?.revenue && previous.revenue > 0
             ? ((current.revenue - previous.revenue) / previous.revenue) * 100 
@@ -983,34 +831,30 @@ export function SAVDashboard() {
           };
         });
         
-        // Croissance globale = moyenne des croissances mensuelles (seulement ceux avec référence N-1)
-        const growthValues = monthlyComparisonData.filter(m => m.growth !== null).map(m => m.growth as number);
-        const calculatedTotalGrowth = growthValues.length > 0 
-          ? growthValues.reduce((sum, g) => sum + g, 0) / growthValues.length
+        // Même comparaison annuelle N / N-1 que dans les rapports.
+        const currentTotal = monthlyData.reduce((sum, m) => sum + m.revenue, 0);
+        const previousTotal = previousYearMonthlyData.reduce((sum, m) => sum + m.revenue, 0);
+        const calculatedTotalGrowth = previousTotal > 0
+          ? ((currentTotal - previousTotal) / previousTotal) * 100
           : null;
-        
-        // Trouver le meilleur mois (plus haute croissance) - seulement ceux avec référence
-        const monthsWithGrowth = monthlyComparisonData.filter(m => m.growth !== null);
-        const bestMonthData = monthsWithGrowth.length > 0 
-          ? monthsWithGrowth.reduce((best, current) => (current.growth as number) > (best.growth as number) ? current : best, monthsWithGrowth[0])
-          : null;
-        const calculatedBestMonth = bestMonthData?.monthName || 'N/A';
-        
-        // Trouver le pire mois (plus basse croissance)
-        const worstMonthData = monthsWithGrowth.length > 0 
-          ? monthsWithGrowth.reduce((worst, current) => (current.growth as number) < (worst.growth as number) ? current : worst, monthsWithGrowth[0])
-          : null;
-        const calculatedWorstMonth = worstMonthData?.monthName || 'N/A';
-        
+        const calculatedBestMonth = monthlyComparisonData.length
+          ? monthlyComparisonData.reduce((a, b) => a.currentRevenue > b.currentRevenue ? a : b).monthName
+          : '-';
+        const calculatedWorstMonth = monthlyComparisonData.length
+          ? monthlyComparisonData.reduce((a, b) => a.currentRevenue < b.currentRevenue ? a : b).monthName
+          : '-';
+
+        if (monthlyLoading || previousYearMonthlyLoading) {
+          return <div className="h-full w-full animate-pulse rounded-md bg-muted/40 min-h-[120px]" />;
+        }
         return (
-          <Card className="md:col-span-2">
-            <MonthlyComparisonWidget 
-              data={monthlyComparisonData}
-              totalGrowth={calculatedTotalGrowth}
-              bestMonth={calculatedBestMonth}
-              worstMonth={calculatedWorstMonth}
-            />
-          </Card>
+          <MonthlyComparisonWidget
+            data={monthlyComparisonData}
+            totalGrowth={calculatedTotalGrowth}
+            bestMonth={calculatedBestMonth}
+            worstMonth={calculatedWorstMonth}
+            referenceMonthIndex={new Date().getMonth()}
+          />
         );
 
       case 'revenue-breakdown':
