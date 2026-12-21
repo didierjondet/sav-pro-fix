@@ -25,3 +25,5 @@
 - [x] Choix d'activité à la création + mode découverte (exemples fictifs) + passage à la vraie boutique
 - [x] Avertissement rouge d'inactivité repoussé après le mode découverte
 - [ ] Devis et rendez-vous d'exemple dans le mode découverte (à faire si souhaité)
+
+- [ ] Documents SAV : QR mobile, photos/vidéos/documents, réception et enregistrement sans doublon, tests et déploiement.

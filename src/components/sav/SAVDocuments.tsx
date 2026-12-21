@@ -2,9 +2,11 @@ import { useState, useRef, useEffect } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { FileText, Image, Download, Eye, Upload, Trash2, FileIcon, Paperclip, Printer } from 'lucide-react';
+import { FileText, Image, Download, Eye, Upload, Trash2, FileIcon, Paperclip, Printer, Video } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
+import { PhoneUploadButton } from './PhoneUploadButton';
+import { mobileFileMime } from '@/lib/mobileDocs';
 import { diagPublicUrl } from '@/lib/diagnostics';
 
 interface Attachment {
@@ -35,6 +37,41 @@ export function SAVDocuments({ savCaseId, attachments, onAttachmentsUpdate }: SA
       .then(({ data }: any) => setDiags(data ?? []));
   }, [savCaseId]);
 
+  const mobileQueue = useRef(Promise.resolve());
+  const handledMobilePaths = useRef(new Set<string>());
+  useEffect(() => { handledMobilePaths.current.clear(); }, [savCaseId]);
+  const handlePhoneFiles = (paths: string[]) => {
+    mobileQueue.current = mobileQueue.current.catch(() => {}).then(async () => {
+      const incoming = [...new Set(paths)].filter((path) => !handledMobilePaths.current.has(path));
+      if (!incoming.length) return;
+      try {
+        for (let attempt = 0; attempt < 5; attempt++) {
+          const { data: row, error: readError } = await supabase.from('sav_cases').select('attachments, shop_id').eq('id', savCaseId).single();
+          if (readError) throw readError;
+          const current = Array.isArray(row.attachments) ? row.attachments : [];
+          const existing = new Set(current.map((att: any) => typeof att === 'string' ? att : att.url));
+          const added = incoming.filter((path) => path.startsWith(`${row.shop_id}/${savCaseId}/`) && !existing.has(path)).map((path) => ({
+            id: path, url: path, name: path.split('/').pop()!, type: mobileFileMime('', path), uploaded_at: new Date().toISOString(),
+          }));
+          const updated = [...current, ...added];
+          if (added.length) {
+            let update = supabase.from('sav_cases').update({ attachments: updated as any }).eq('id', savCaseId);
+            update = row.attachments === null ? update.is('attachments', null) : update.eq('attachments', JSON.stringify(row.attachments));
+            const { data, error } = await update.select('id');
+            if (error) throw error;
+            if (!data?.length) continue;
+          }
+          incoming.forEach((path) => handledMobilePaths.current.add(path));
+          onAttachmentsUpdate(updated as any);
+          return;
+        }
+        throw new Error('Le dossier est occupé. Réouvrez le QR pour réessayer.');
+      } catch (error: any) {
+        toast({ title: 'Fichiers non rattachés au SAV', description: error.message, variant: 'destructive' });
+      }
+    });
+  };
+
   // Normaliser les attachments pour gérer l'ancien format (string) et le nouveau (objet)
   const normalizedAttachments: Attachment[] = attachments
     .map((att, index) => {
@@ -55,7 +92,7 @@ export function SAVDocuments({ savCaseId, attachments, onAttachmentsUpdate }: SA
       const fileExt = fileName.split('.').pop()?.toLowerCase() || '';
       
       // Déterminer le type MIME basé sur l'extension
-      let mimeType = 'application/octet-stream';
+      let mimeType = mobileFileMime('', fileName) || 'application/octet-stream';
       if (['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(fileExt)) {
         mimeType = `image/${fileExt === 'jpg' ? 'jpeg' : fileExt}`;
       } else if (fileExt === 'pdf') {
@@ -92,6 +129,7 @@ export function SAVDocuments({ savCaseId, attachments, onAttachmentsUpdate }: SA
     if (!type) {
       return <FileIcon className="h-4 w-4 text-muted-foreground" />;
     }
+    if (type.startsWith('video/')) return <Video className="h-4 w-4 text-primary" />;
     if (type.startsWith('image/')) {
       return <Image className="h-4 w-4 text-green-500" />;
     }
@@ -250,7 +288,7 @@ export function SAVDocuments({ savCaseId, attachments, onAttachmentsUpdate }: SA
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 30_000);
 
       toast({
         title: "Succès",
@@ -267,7 +305,9 @@ export function SAVDocuments({ savCaseId, attachments, onAttachmentsUpdate }: SA
   };
 
   const handlePreview = async (attachment: Attachment) => {
+    const previewWindow = window.open('', '_blank');
     try {
+      if (!previewWindow) throw new Error('Autorisez les fenêtres pour ouvrir le fichier.');
       console.log('Tentative de prévisualisation pour:', attachment);
       
       // Vérifier que l'URL est valide
@@ -290,13 +330,14 @@ export function SAVDocuments({ savCaseId, attachments, onAttachmentsUpdate }: SA
         throw new Error('URL signée non générée');
       }
 
-      window.open(data.signedUrl, '_blank');
+      previewWindow.location.href = data.signedUrl;
       
       toast({
         title: "Succès",
         description: "Fichier ouvert dans un nouvel onglet",
       });
     } catch (error: any) {
+      previewWindow?.close();
       console.error('Preview error:', error);
       toast({
         title: "Erreur",
@@ -428,6 +469,9 @@ export function SAVDocuments({ savCaseId, attachments, onAttachmentsUpdate }: SA
       <CardContent className="space-y-4">
         {/* Zone d'upload */}
         <div className="border-2 border-dashed border-muted-foreground/25 rounded-lg p-6">
+          <div className="flex justify-center pb-3 mb-3 border-b border-dashed">
+            <PhoneUploadButton savCaseId={savCaseId} onFiles={handlePhoneFiles} />
+          </div>
           <div className="flex flex-col items-center justify-center space-y-2">
             <Upload className="h-6 w-6 text-muted-foreground" />
             <div className="text-sm text-muted-foreground text-center">

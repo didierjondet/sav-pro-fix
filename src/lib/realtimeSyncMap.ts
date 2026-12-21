@@ -19,6 +19,7 @@ export interface RealtimeTableSync {
 }
 
 export const REALTIME_SYNC_TABLES: RealtimeTableSync[] = [
+  { table: 'mobile_sav_sessions', filterBy: 'shop_id', invalidate: [], listeners: ['PhoneUploadButton (réception des fichiers mobile)'] },
   {
     table: 'sav_cases',
     filterBy: 'shop_id',
