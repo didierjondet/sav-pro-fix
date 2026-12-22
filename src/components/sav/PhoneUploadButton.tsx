@@ -23,6 +23,10 @@ export function PhoneUploadButton({ onFiles, savCaseId }: { onFiles: (paths: str
   const onFilesRef = useRef(onFiles);
   onFilesRef.current = onFiles;
 
+  useEffect(() => {
+    setSession(null); setReceived([]); setThumbs({});
+  }, [savCaseId]);
+
   const receive = (row: any) => {
     if (row?.id !== session?.id) return;
     setSession((prev) => prev ? { ...prev, status: row.status } : prev);

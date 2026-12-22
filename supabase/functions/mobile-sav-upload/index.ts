@@ -72,7 +72,12 @@ Deno.serve(async (req) => {
     const rule = m ? (targetId ? DOCUMENTS : ALLOWED)[m[1]] : undefined;
     if (loanShop && m?.[1] === "application/pdf") return json({ error: "Photos uniquement" }, 400);
     if (!m || !rule) return json({ error: targetId ? "Format non accepté (photo, vidéo ou document)" : "Format non accepté (JPG, PNG, WebP ou PDF)" }, 400);
-    const bytes = Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0));
+    // Évite les tableaux intermédiaires pour les vidéos jusqu’à 50 Mo.
+    let decoded: string;
+    try { decoded = atob(m[2]); } catch { return json({ error: "Fichier invalide" }, 400); }
+    if (!decoded.length) return json({ error: "Fichier vide" }, 400);
+    const bytes = new Uint8Array(decoded.length);
+    for (let i = 0; i < decoded.length; i++) bytes[i] = decoded.charCodeAt(i);
     if (bytes.length > rule.max) return json({ error: m[1].startsWith("video/") ? "Vidéo trop lourde (50 Mo max)" : m[1].startsWith("image/") ? "Image trop lourde (5 Mo max)" : "Document trop lourd (10 Mo max)" }, 400);
 
     if (loanShop) {
